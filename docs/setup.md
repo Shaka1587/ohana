@@ -15,6 +15,7 @@ Nur Namen und IDs, keine Passwörter oder Verbindungsadressen mit Passwort.
 | `DATABASE_URL` | app_user ohne Passwort, je Umgebung der passende Branch | Claude |
 | `DATABASE_PASSWORD` | Passwort von app_user | David |
 | `NEON_AUTH_BASE_URL` | Auth-Adresse des Branches | Claude |
+| `APP_NAME`, `APP_SHORT_NAME` | Name der Gruppe und Kurzform, bewusst nicht im Repo | Claude |
 
 Der Schlüssel für die Session-Cookies wird aus `DATABASE_PASSWORD` abgeleitet (`lib/auth/server.ts`). Ein neues Passwort meldet alle ab.
 

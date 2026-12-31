@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSessionUserId } from "../../lib/auth/server";
 import { safeNextPath } from "../../lib/auth/redirect";
+import { appName } from "../../lib/brand";
 import { LoginForm } from "./LoginForm";
 
 type Props = { searchParams: Promise<{ next?: string | string[] }> };
@@ -11,7 +12,7 @@ export default async function LoginPage({ searchParams }: Props) {
   if ((await getSessionUserId()) !== null) redirect(next);
   return (
     <main className="alone">
-      <p className="brand big">Ohana</p>
+      <p className="brand big">{appName()}</p>
       <h1>Schön, dass du da bist</h1>
       <p>Gib deine Mailadresse ein. Du bekommst einen Code, ein Passwort brauchst du nicht.</p>
       <LoginForm next={next} />

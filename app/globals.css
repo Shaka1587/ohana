@@ -28,10 +28,10 @@ a { color: var(--lagoon); }
 :focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
 
 .top { position: relative; background: var(--lagoon); color: var(--shell); padding: calc(14px + env(safe-area-inset-top)) 18px 34px; }
-.top-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.top-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
 .top a { color: inherit; text-decoration: none; }
-.brand { font-weight: 700; font-size: 1.1rem; letter-spacing: 0.01em; }
-.brand.big { font-size: 2.4rem; color: var(--lagoon); margin: 0; }
+.brand { font-weight: 700; font-size: 1rem; text-wrap: balance; }
+.brand.big { font-size: 1.7rem; color: var(--lagoon); margin: 0; }
 .who { font-size: 0.85rem; opacity: 0.85; }
 .back { display: inline-block; padding: 10px 12px 6px 0; }
 .wave { position: absolute; inset: auto 0 -1px; width: 100%; height: 22px; fill: var(--sand); }

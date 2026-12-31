@@ -1,9 +1,10 @@
 import type { MetadataRoute } from "next";
+import { appName, appShortName } from "../lib/brand";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Ohana",
-    short_name: "Ohana",
+    name: appName(),
+    short_name: appShortName(),
     lang: "de",
     start_url: "/",
     display: "standalone",

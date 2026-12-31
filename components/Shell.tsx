@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { appName } from "../lib/brand";
 import type { Group } from "../lib/model";
 import { familyName } from "../lib/view";
 
@@ -20,7 +21,7 @@ export function Shell({ g, tab, title, back, children }: { g: Group; tab: Tab; t
       <header className="top">
         <div className="top-row">
           <Link href="/" className="brand">
-            Ohana
+            {appName()}
           </Link>
           <span className="who">
             {g.me.name} · {familyName(g, g.me.familyId)}
