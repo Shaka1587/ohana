@@ -28,7 +28,7 @@ vi.mock("../lib/db", async (original) => ({ ...(await original<typeof import("..
 import * as A from "../app/actions";
 import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
-import { balances, openDebts, planPayments, runningSettlement } from "../lib/split";
+import { balances, lastSettlement, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { loadActivity, loadGroup } from "../lib/store";
 import { agenda, attendance, openItems, shareText } from "../lib/view";
 
@@ -128,6 +128,11 @@ describe("Referenzwerte", () => {
     expect(await saldo()).toEqual({ welle: 0, palme: 0, koralle: 3000, duene: -3000 });
     await as("kai", A.markTransferAction, { id: transfers[1].id, received: "ja" });
     expect(await saldo()).toEqual({ welle: 0, palme: 0, koralle: 0, duene: 0 });
+    // Der letzte Haken lässt sich noch zurücknehmen.
+    expect(lastSettlement(await group(db, "test-wim"), null)?.transfers).toHaveLength(2);
+    await as("kai", A.markTransferAction, { id: transfers[1].id, received: "nein" });
+    expect(await saldo()).toEqual({ welle: 0, palme: 0, koralle: 3000, duene: -3000 });
+    await as("kai", A.markTransferAction, { id: transfers[1].id, received: "ja" });
     await as("dirk", A.setQuantityAction, { id: r3, n: "2" });
     expect(await saldo()).toEqual({ welle: 0, palme: 0, koralle: 7000, duene: -7000 });
   });

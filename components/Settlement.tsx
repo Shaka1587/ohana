@@ -1,7 +1,8 @@
 import { cancelSettlementAction, markTransferAction, startSettlementAction } from "../app/actions";
-import type { Group } from "../lib/model";
+import type { Group, Transfer } from "../lib/model";
+import { formatShort } from "../lib/dates";
 import { formatEuro, formatSigned } from "../lib/money";
-import { balances, openDebts, planPayments, runningSettlement } from "../lib/split";
+import { balances, lastSettlement, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { familyName } from "../lib/view";
 import { ActionForm } from "./ActionForm";
 
@@ -11,6 +12,7 @@ export function Settlement({ g, scope }: { g: Group; scope: string | null }) {
   const rows = g.families.filter((f) => scope === null || saldo.get(f.id) !== 0);
   const debts = openDebts(g, scope);
   const running = runningSettlement(g, scope);
+  const last = lastSettlement(g, scope);
   const plan = planPayments(debts, g.families);
   const canCancel = running && running.transfers.every((t) => !t.received) && (running.settlement.createdBy === g.me.id || g.me.isAdmin);
 
@@ -37,27 +39,7 @@ export function Settlement({ g, scope }: { g: Group; scope: string | null }) {
         <section className="card">
           <h2>Laufende Abrechnung</h2>
           <p className="hint">Wer Geld bekommt, hakt den Eingang ab.</p>
-          <ul className="lines">
-            {running.transfers.map((t) => (
-              <li key={t.id}>
-                <span>
-                  {familyName(g, t.from)} → {familyName(g, t.to)}
-                  <br />
-                  <strong>{formatEuro(t.cents)}</strong>
-                </span>
-                {t.to === g.me.familyId ? (
-                  <ActionForm action={markTransferAction}>
-                    <input type="hidden" name="id" value={t.id} />
-                    <button name="received" value={t.received ? "nein" : "ja"} className={t.received ? "tick on" : "tick"} aria-pressed={t.received}>
-                      {t.received ? "✓ Eingegangen" : "Eingegangen?"}
-                    </button>
-                  </ActionForm>
-                ) : (
-                  <span className={t.received ? "badge ok" : "badge"}>{t.received ? "✓ Eingegangen" : "offen"}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <Transfers g={g} transfers={running.transfers} />
           {canCancel ? (
             <ActionForm action={cancelSettlementAction} confirm="Abrechnung abbrechen? Die Anteile sind dann wieder einzeln offen.">
               <input type="hidden" name="id" value={running.settlement.id} />
@@ -91,6 +73,42 @@ export function Settlement({ g, scope }: { g: Group; scope: string | null }) {
           </ActionForm>
         </section>
       ) : null}
+
+      {!running && last ? (
+        <details className="fold">
+          <summary>Letzte Abrechnung vom {formatShort(last.settlement.day)}</summary>
+          <div className="card">
+            <p className="hint">Ein falscher Haken lässt sich hier zurücknehmen.</p>
+            <Transfers g={g} transfers={last.transfers} />
+          </div>
+        </details>
+      ) : null}
     </>
+  );
+}
+
+function Transfers({ g, transfers }: { g: Group; transfers: Transfer[] }) {
+  return (
+    <ul className="lines">
+      {transfers.map((t) => (
+        <li key={t.id}>
+          <span>
+            {familyName(g, t.from)} → {familyName(g, t.to)}
+            <br />
+            <strong>{formatEuro(t.cents)}</strong>
+          </span>
+          {t.to === g.me.familyId ? (
+            <ActionForm action={markTransferAction}>
+              <input type="hidden" name="id" value={t.id} />
+              <button name="received" value={t.received ? "nein" : "ja"} className={t.received ? "tick on" : "tick"} aria-pressed={t.received}>
+                {t.received ? "✓ Eingegangen" : "Eingegangen?"}
+              </button>
+            </ActionForm>
+          ) : (
+            <span className={t.received ? "badge ok" : "badge"}>{t.received ? "✓ Eingegangen" : "offen"}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -75,6 +75,20 @@ export function runningSettlement(
   return null;
 }
 
+/** Die jüngste fertige Abrechnung, damit sich ein versehentlicher letzter Haken zurücknehmen lässt. */
+export function lastSettlement(
+  g: Pick<Group, "settlements" | "transfers">,
+  scope: string | null,
+): { settlement: Settlement; transfers: Transfer[] } | null {
+  // g.settlements ist nach Datum sortiert, die jüngste zuerst.
+  for (const settlement of g.settlements) {
+    if (settlement.cancelled || settlement.eventId !== scope) continue;
+    const transfers = g.transfers.filter((t) => t.settlementId === settlement.id);
+    if (transfers.length > 0) return { settlement, transfers };
+  }
+  return null;
+}
+
 /** Saldo je Familie: offene Anteile plus noch nicht eingegangene Zahlungen. Positiv = bekommt Geld. Summe ist immer 0. */
 export function balances(g: Books & Pick<Group, "families" | "settlements" | "transfers">, scope: string | null): Map<string, number> {
   const result = new Map(g.families.map((f) => [f.id, 0]));
