@@ -456,4 +456,29 @@ describe("Kosten: Rechte und Schutz vor doppeltem Bezahlen", () => {
     await expect(as("pit", A.setQuantityAction, { id: exp, n: "1" })).rejects.toThrow(ERROR_TEXT.WEG);
     await expect(as("kai", A.markShareAction, { id: paid, paid: "nein" })).rejects.toThrow(ERROR_TEXT.WEG);
   });
+
+  it("eine getrennte Abrechnung lässt sich nach dem Löschen des Events nicht wieder öffnen", async () => {
+    const id = await newEvent("wim", { separate: "on" });
+    await expense("kai", id, { mode: "familie", payer: F.koralle, amount: "10", families: [F.palme] });
+    await as("dora", A.startSettlementAction, { scope: id });
+    const [t] = (await group(db, "test-wim")).transfers;
+    await as("kai", A.markTransferAction, { id: t.id, received: "ja" });
+    await as("kai", A.markTransferAction, { id: t.id, received: "nein" });
+    await as("kai", A.markTransferAction, { id: t.id, received: "ja" });
+    await as("dora", A.trashEventAction, { id });
+    await expect(as("kai", A.markTransferAction, { id: t.id, received: "nein" })).rejects.toThrow(ERROR_TEXT.WEG);
+  });
+
+  it("ein entfernter Gast bleibt Teil der Ausgabe, wenn man nur den Titel ändert, auch nach 30 Tagen", async () => {
+    const id = await newEvent();
+    await as("pit", A.addGuestAction, { id, name: "Gustav" });
+    const guest = (await group(db, "test-wim")).guests[0].id;
+    const values = { mode: "person", payer: F.koralle, amount: "20", participants: [P.kai, guest] };
+    const exp = await expense("kai", id, values);
+    await as("pit", A.removeGuestAction, { id: guest });
+    await owner.query("update guests set deleted_at = now() - interval '31 days'");
+    await asUser(db, "test-dora", [{ text: "select cleanup()" }]);
+    await as("kai", A.saveExpenseAction, { ...values, id: exp, eventId: id, title: "neuer Titel" });
+    expect(await sharesOf(exp)).toEqual({ [F.palme]: 1000, [F.koralle]: 1000 });
+  });
 });

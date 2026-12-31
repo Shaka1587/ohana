@@ -11,7 +11,10 @@ export function ExpenseFormFor({ g, event, expense }: { g: Group; event: EventIt
   const shares = expense ? g.shares.filter((s) => s.expenseId === expense.id) : [];
   const people = [
     ...g.persons.filter((p) => !p.removed || expense?.participants.includes(p.id)),
-    ...guests,
+    // Auch entfernte Gäste, solange die Ausgabe nach ihnen aufgeteilt ist: Abwählen ist eine bewusste Entscheidung.
+    ...g.guests
+      .filter((x) => x.eventId === event.id && (!x.deletedAt || expense?.participants.includes(x.id)))
+      .map((x) => ({ id: x.id, familyId: x.familyId, name: x.name, kind: "gast" as const })),
   ].map(({ id, familyId, name, kind }) => ({ id, familyId, name, kind }));
   return (
     <ExpenseForm

@@ -404,6 +404,10 @@ BEGIN
   SELECT * INTO v_t FROM transfers WHERE id = p_transfer FOR UPDATE;
   IF v_t.id IS NULL OR v_s.cancelled_at IS NOT NULL THEN PERFORM fail('WEG'); END IF;
   IF v_t.to_family <> app_family() THEN PERFORM fail('KEIN_RECHT'); END IF;
+  -- Getrenntes Event gelöscht oder nicht mehr getrennt: Eine wieder offene Zahlung wäre nirgends mehr zu sehen.
+  IF NOT p_received AND v_s.event_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM events WHERE id = v_s.event_id AND deleted_at IS NULL AND separate)
+  THEN PERFORM fail('WEG'); END IF;
   UPDATE transfers SET received_at = CASE WHEN p_received THEN coalesce(received_at, now()) END,
                        received_by = CASE WHEN p_received THEN coalesce(received_by, app_person()) END
     WHERE id = p_transfer;
@@ -429,7 +433,9 @@ END $$;
 CREATE FUNCTION cleanup() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM lock_money();
-  DELETE FROM guests WHERE deleted_at < now() - interval '30 days';
+  -- Gäste, nach denen eine Ausgabe aufgeteilt ist, bleiben: Sonst verschöbe ein späteres Ändern die Anteile.
+  DELETE FROM guests g WHERE g.deleted_at < now() - interval '30 days'
+    AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.event_id = g.event_id AND g.id = ANY (e.participants));
   DELETE FROM tasks WHERE deleted_at < now() - interval '30 days';
   DELETE FROM expenses WHERE deleted_at < now() - interval '30 days';
   DELETE FROM shares s USING expenses e, events v

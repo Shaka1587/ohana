@@ -265,7 +265,7 @@ export async function saveExpenseAction(form: FormData): Promise<ActionResult> {
     const event = eventOf(g, id(form, "eventId"));
     const existing = form.get("id") ? g.expenses.find((e) => e.id === id(form) && !e.deletedAt) : null;
     if (existing === undefined) throw new Error("OHANA:WEG");
-    const x = readExpense(form, g, g.guests.filter((u) => u.eventId === event.id && !u.deletedAt));
+    const x = readExpense(form, g, g.guests.filter((u) => u.eventId === event.id && (!u.deletedAt || existing?.participants.includes(u.id))));
     const expenseId = existing?.id ?? randomUUID();
     const stmts: Stmt[] = [
       {
