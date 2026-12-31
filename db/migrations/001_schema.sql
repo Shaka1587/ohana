@@ -214,12 +214,13 @@ BEGIN
   IF NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL AND event_has_open_money(OLD.id) THEN
     PERFORM fail('NOCH_OFFEN');
   END IF;
-  -- Kein Wechsel zwischen laufendem und getrenntem Saldo, solange Anteile dieses Events in einer Abrechnung stecken.
+  -- Kein Wechsel zwischen laufendem und getrenntem Saldo, sobald Anteile dieses Events in einer Abrechnung stecken,
+  -- auch in einer fertigen: Ein zurückgenommener Haken stünde sonst im falschen Saldo.
   IF NEW.separate <> OLD.separate AND EXISTS (
-    SELECT 1 FROM expenses e JOIN shares s ON s.expense_id = e.id JOIN transfers t ON t.settlement_id = s.settlement_id
-    WHERE e.event_id = OLD.id AND t.received_at IS NULL
+    SELECT 1 FROM expenses e JOIN shares s ON s.expense_id = e.id
+    WHERE e.event_id = OLD.id AND s.settlement_id IS NOT NULL
   ) THEN
-    PERFORM fail('LAEUFT_SCHON');
+    PERFORM fail('SCHON_ABGERECHNET');
   END IF;
   RETURN NEW;
 END $$;

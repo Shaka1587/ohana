@@ -7,6 +7,7 @@ export const ERROR_TEXT: Record<string, string> = {
   SCHON_BEZAHLT: "Hier ist schon etwas bezahlt oder in einer Abrechnung. Nimm zuerst den Haken zurück.",
   IN_ABRECHNUNG: "Dieser Anteil steckt in der laufenden Abrechnung und wird dort abgehakt.",
   LAEUFT_SCHON: "Es läuft schon eine Abrechnung. Erst müssen alle Eingänge abgehakt sein.",
+  SCHON_ABGERECHNET: "Dieses Event steckt schon in einer Abrechnung. „Getrennt abrechnen“ lässt sich jetzt nicht mehr umschalten.",
   NICHTS_OFFEN: "Es ist nichts offen.",
   VERALTET: "Inzwischen hat sich etwas geändert. Schau kurz drüber und versuch es noch einmal.",
   NOCH_OFFEN: "An diesem Event ist noch Geld offen. Gleicht das erst aus.",

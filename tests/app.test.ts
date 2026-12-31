@@ -436,14 +436,15 @@ describe("Kosten: Rechte und Schutz vor doppeltem Bezahlen", () => {
     await expect(as("dora", A.startSettlementAction, {})).rejects.toThrow(ERROR_TEXT.NICHTS_OFFEN);
   });
 
-  it("getrennt abrechnen lässt sich nicht umschalten, solange Anteile in der laufenden Abrechnung stecken", async () => {
+  it("getrennt abrechnen lässt sich nicht umschalten, sobald Anteile in einer Abrechnung stecken, auch in einer fertigen", async () => {
     const id = await newEvent();
     await expense("kai", id, { mode: "familie", payer: F.koralle, amount: "10", families: [F.palme] });
     await as("dora", A.startSettlementAction, {});
-    await expect(as("wim", A.saveEventAction, { ...EVENT, id, separate: "on" })).rejects.toThrow(ERROR_TEXT.LAEUFT_SCHON);
+    const change = () => as("wim", A.saveEventAction, { ...EVENT, id, separate: "on" });
+    await expect(change()).rejects.toThrow(ERROR_TEXT.SCHON_ABGERECHNET);
     const [t] = (await group(db, "test-wim")).transfers;
     await as("kai", A.markTransferAction, { id: t.id, received: "ja" });
-    await as("wim", A.saveEventAction, { ...EVENT, id, separate: "on" });
+    await expect(change()).rejects.toThrow(ERROR_TEXT.SCHON_ABGERECHNET);
   });
 
   it("an einem gelöschten Event lässt sich nichts mehr nehmen oder umhaken, auch nicht mit einer alten Seite", async () => {

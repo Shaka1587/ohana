@@ -5,12 +5,13 @@ Einstieg für jede Sitzung. Am Ende „Stand“ und „Nächster Schritt“ aktu
 ## Stand (31.12.2026)
 | Bereich | Stand |
 | --- | --- |
-| Auftrag 001 (Version 1) | gebaut, PR offen, Codex-Review läuft |
-| Datenbank `ci` / `production` | angelegt, Migration steht aus |
-| Vercel | steht aus |
+| Auftrag 001 (Version 1) | gebaut, PR #1 offen, Codex-Runden 1–4 behoben, Runde 5 angefordert |
+| Datenbank `ci` | Migration 001 und Seed eingespielt, Prüfsumme (`db/fingerprint.sql`) stimmt; Davids Testkonto ist „Wim“ (Verwaltung) |
+| Datenbank `production` | angelegt, leer; Migration nach dem Merge |
+| Vercel | Projekt `ohana`, Variablen ohne Passwort gesetzt; `DATABASE_PASSWORD` trägt David ein (Preview, später Production). Vor dem Start: Schutz der Produktionsadresse so stellen, dass Freunde ohne Vercel-Konto hineinkommen (Vorschauen bleiben geschützt) |
 
 ## Nächster Schritt
-Review abschließen, Migration auf `ci`, Vorschau durch David testen, Merge durch David, dann Migration auf `production`, echte Familien eintragen und mit einer zweiten Familie an einer Sitzung testen.
+Passwort für die Vorschau eintragen, Vorschau durch David testen (Login, Teilen-Menü, Dunkelmodus), Merge durch David, dann Migration auf `production`, echte Familien eintragen und mit einer zweiten Familie an einer Sitzung testen.
 
 ## Bewusste Entscheidungen
 - Eine Installation ist eine Gruppe. Alle freigeschalteten Personen dürfen alles lesen, auch Events, die nicht für sie sind („Weitere Termine“).
