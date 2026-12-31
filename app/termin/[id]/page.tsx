@@ -22,7 +22,7 @@ import type { EventItem, Expense, Group } from "../../../lib/model";
 import { formatEuro } from "../../../lib/money";
 import { openQuantity, shareState } from "../../../lib/split";
 import { loadActivity } from "../../../lib/store";
-import { AUDIENCE_LABEL, attendance, comingLabel, familyName, invited, isInvited, isPolling, optionsOf, shareText, tasksOf } from "../../../lib/view";
+import { AUDIENCE_LABEL, attendance, comingLabel, familyName, invited, isInvited, isPolling, optionsOf, personLabel, shareText, tasksOf } from "../../../lib/view";
 import { getEvent } from "./event";
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -114,7 +114,7 @@ function Poll({ g, event }: { g: Group; event: EventItem }) {
   const best = Math.max(...options.map((o) => o.yes * 100 + o.maybe));
   const mayFix = event.createdBy === g.me.id || g.me.isAdmin;
   const mayVote = isInvited(g, event, g.me);
-  const names = (ids: string[]) => g.persons.filter((p) => ids.includes(p.id)).map((p) => p.name).join(", ");
+  const names = (ids: string[]) => g.persons.filter((p) => ids.includes(p.id)).map((p) => personLabel(g, p)).join(", ");
   return (
     <section className="card">
       <h2>Wann passt es?</h2>
@@ -249,7 +249,7 @@ function Tasks({ g, event }: { g: Group; event: EventItem }) {
               {t.qty > 1 ? `${t.qty} × ` : ""}
               {t.title}
               <small>
-                {t.by.length ? t.by.map((x) => (t.qty > 1 ? `${x.person.name} (${x.qty})` : x.person.name)).join(", ") : ""}
+                {t.by.length ? t.by.map((x) => (t.qty > 1 ? `${x.qty} × ${personLabel(g, x.person)}` : personLabel(g, x.person))).join(", ") : ""}
                 {free > 0 ? `${t.by.length ? " · " : ""}${t.qty > 1 ? `${free} offen` : "offen"}` : ""}
               </small>
             </span>
@@ -400,7 +400,7 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
       </ul>
       {free > 0 ? <p className="open">{free} × noch frei, trägt bis dahin {familyName(g, expense.payerFamily)}.</p> : null}
       {dropped.length ? (
-        <p className="open">Inzwischen abgesagt: {dropped.map((p) => p.name).join(", ")}. Der Anteil bleibt, bis jemand die Ausgabe ändert.</p>
+        <p className="open">Inzwischen abgesagt: {dropped.map((p) => personLabel(g, p)).join(", ")}. Der Anteil bleibt, bis jemand die Ausgabe ändert.</p>
       ) : null}
       {done ? <p className="badge ok">✓ Erledigt</p> : null}
       {mayEdit ? (

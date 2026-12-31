@@ -6,7 +6,7 @@ Einstieg für jede Sitzung. Am Ende „Stand“ und „Nächster Schritt“ aktu
 | Bereich | Stand |
 | --- | --- |
 | Auftrag 001 (Version 1) | gebaut, PR #1 offen, Codex nach Runde 5 ohne Befund |
-| Datenbank `ci` | Migration 001 und Seed eingespielt, Prüfsumme (`db/fingerprint.sql`) stimmt; Davids Testkonto ist „Wim“ (Verwaltung) |
+| Datenbank `ci` | Migration 001 und Seed eingespielt, Prüfsumme (`db/fingerprint.sql`) stimmt; Davids Testkonto hat die Verwaltung. Seit 31.12. stehen dort auf seinen Wunsch die echten Vornamen (Familie A–F) statt der erfundenen, nur in der Datenbank; Seed und Tests bleiben erfunden |
 | Datenbank `production` | angelegt, leer; Migration nach dem Merge |
 | Vercel | Projekt `ohana`, Variablen ohne Passwort gesetzt; `DATABASE_PASSWORD` für Preview von David eingetragen (31.12.), Production folgt nach dem Merge. Vor dem Start: Schutz der Produktionsadresse so stellen, dass Freunde ohne Vercel-Konto hineinkommen (Vorschauen bleiben geschützt) |
 

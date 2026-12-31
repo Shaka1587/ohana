@@ -111,6 +111,12 @@ export function familyName(g: Pick<Group, "families">, id: string): string {
   return g.families.find((f) => f.id === id)?.name ?? "?";
 }
 
+/** Vorname; gibt es ihn in mehreren Familien („Kind 1“), mit Familie in Klammern. */
+export function personLabel(g: Pick<Group, "families" | "persons">, person: Person): string {
+  const twin = g.persons.some((p) => p.id !== person.id && !p.removed && p.name === person.name);
+  return twin ? `${person.name} (${familyName(g, person.familyId)})` : person.name;
+}
+
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function comingLabel(a: Attendance): string {
@@ -133,7 +139,7 @@ export function shareText(g: Group, event: EventItem, url: string): string {
     .filter((x) => x.n > 0)
     .map((x) => `${x.f.name} (${x.n})`);
   if (names.length) lines.push(`Dabei: ${names.join(", ")}`);
-  if (a.waiting.length) lines.push(`Antwort fehlt: ${a.waiting.map((p) => p.name).join(", ")}`);
+  if (a.waiting.length) lines.push(`Antwort fehlt: ${a.waiting.map((p) => personLabel(g, p)).join(", ")}`);
   const open = openItems(g, event);
   if (open.length) lines.push(`Offen: ${open.join(", ")}`);
   lines.push(url);

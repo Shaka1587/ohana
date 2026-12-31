@@ -483,3 +483,17 @@ describe("Kosten: Rechte und Schutz vor doppeltem Bezahlen", () => {
     expect(await sharesOf(exp)).toEqual({ [F.palme]: 1000, [F.koralle]: 1000 });
   });
 });
+
+describe("Gleiche Vornamen", () => {
+  it("bekommen im Teilen-Text und im Verlauf die Familie dazu, eindeutige bleiben kurz", async () => {
+    await as("wim", A.savePersonAction, { familyId: F.palme, name: "Willi", kind: "kind" });
+    const id = await newEvent();
+    await as("wanda", A.respondAction, { id, status: "ja", person: [P.wanda, P.willi] });
+    const g = await group(db, "test-wim");
+    const text = shareText(g, g.events[0], "https://ohana.example");
+    expect(text).toContain("Willi (Palme)");
+    expect(text).toMatch(/Antwort fehlt: .*Pia/);
+    expect(text).not.toContain("Pia (");
+    expect((await loadActivity(db, "test-wim", id, 1))[0].text).toBe("sagt zu für Wanda, Willi (Welle)");
+  });
+});

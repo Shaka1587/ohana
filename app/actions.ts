@@ -15,7 +15,7 @@ import { formatEuro } from "../lib/money";
 import type { EventItem, Group } from "../lib/model";
 import { openDebts, planPayments } from "../lib/split";
 import { loadGroup, note } from "../lib/store";
-import { familyName, isPolling } from "../lib/view";
+import { familyName, isPolling, personLabel } from "../lib/view";
 
 export type ActionResult = { ok: boolean; message?: string };
 type Work = { db: Db; userId: string; g: Group; exec: (stmts: Stmt[]) => Promise<void> };
@@ -158,7 +158,7 @@ export async function respondAction(form: FormData): Promise<ActionResult> {
           on conflict (event_id, person_id) do update set status = excluded.status`,
         params: [event.id, p.id, status],
       })),
-      note(event.id, `${status === "ja" ? "sagt zu für" : "sagt ab für"} ${people.map((p) => p.name).join(", ")}`),
+      note(event.id, `${status === "ja" ? "sagt zu für" : "sagt ab für"} ${people.map((p) => personLabel(g, p)).join(", ")}`),
     ]);
   });
 }
