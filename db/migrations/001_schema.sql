@@ -186,6 +186,14 @@ BEGIN
   RAISE EXCEPTION 'OHANA:%', p_key USING ERRCODE = 'P0001';
 END $$;
 
+-- Eine Sperre für alles, was Geld ändert oder davon abhängt (bis Transaktionsende). Abrechnen, Ändern und Abhaken laufen
+-- dadurch nacheinander; jede Funktion prüft den Stand erst, nachdem sie die Sperre hat. Bei sechs Familien kostet das nichts.
+CREATE FUNCTION lock_money() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM pg_advisory_xact_lock(20270116);
+END $$;
+
 -- Nie mehr übernehmen als gebraucht wird, auch bei gleichzeitigem Tippen (Zeilensperre auf der Aufgabe).
 CREATE FUNCTION check_task_claim() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_qty integer; v_taken integer;
@@ -200,13 +208,16 @@ CREATE TRIGGER task_claims_check BEFORE INSERT OR UPDATE ON task_claims FOR EACH
 
 CREATE FUNCTION check_event_update() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
+  IF NEW.deleted_at IS NOT DISTINCT FROM OLD.deleted_at AND NEW.separate = OLD.separate THEN RETURN NEW; END IF;
+  PERFORM pg_advisory_xact_lock(20270116); -- wie lock_money, aber auch für die Wartung durch die Owner-Rolle
   -- Kein Event löschen, an dem noch Geld hängt.
   IF NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL AND event_has_open_money(OLD.id) THEN
     PERFORM fail('NOCH_OFFEN');
   END IF;
+  -- Kein Wechsel zwischen laufendem und getrenntem Saldo, solange Anteile dieses Events in einer Abrechnung stecken.
   IF NEW.separate <> OLD.separate AND EXISTS (
-    SELECT 1 FROM settlements s JOIN transfers t ON t.settlement_id = s.id
-    WHERE s.event_id = OLD.id AND s.cancelled_at IS NULL AND t.received_at IS NULL
+    SELECT 1 FROM expenses e JOIN shares s ON s.expense_id = e.id JOIN transfers t ON t.settlement_id = s.settlement_id
+    WHERE e.event_id = OLD.id AND t.received_at IS NULL
   ) THEN
     PERFORM fail('LAEUFT_SCHON');
   END IF;
@@ -250,7 +261,7 @@ CREATE FUNCTION save_expense(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_old expenses; v_taken integer;
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM lock_money();
   PERFORM 1 FROM events WHERE id = p_event AND deleted_at IS NULL FOR SHARE;
   IF NOT FOUND THEN PERFORM fail('WEG'); END IF;
 
@@ -288,14 +299,15 @@ BEGIN
   END IF;
 END $$;
 
--- „Wir nehmen n Stück.“ Sperrt die Ausgabe, damit nie mehr vergeben wird als da ist.
+-- „Wir nehmen n Stück.“ Nie mehr als da ist.
 CREATE FUNCTION set_quantity(p_expense uuid, p_family uuid, p_n integer) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_exp expenses; v_fixed integer; v_others integer;
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM lock_money();
   SELECT * INTO v_exp FROM expenses WHERE id = p_expense AND deleted_at IS NULL FOR UPDATE;
   IF v_exp.id IS NULL OR v_exp.mode <> 'menge' THEN PERFORM fail('WEG'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM events WHERE id = v_exp.event_id AND deleted_at IS NULL) THEN PERFORM fail('WEG'); END IF;
   IF p_family <> app_family() AND NOT may_manage(v_exp) THEN PERFORM fail('KEIN_RECHT'); END IF;
   IF p_n IS NULL OR p_n < 0 THEN PERFORM fail('SUMME'); END IF;
   SELECT coalesce(sum(qty) FILTER (WHERE family_id = p_family AND (paid_at IS NOT NULL OR settlement_id IS NOT NULL)), 0),
@@ -315,9 +327,9 @@ CREATE FUNCTION mark_share(p_share uuid, p_paid boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_exp expenses; v_share shares;
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
-  SELECT e.* INTO v_exp FROM expenses e JOIN shares s ON s.expense_id = e.id
-    WHERE s.id = p_share AND e.deleted_at IS NULL FOR UPDATE OF e;
+  PERFORM lock_money();
+  SELECT e.* INTO v_exp FROM expenses e JOIN shares s ON s.expense_id = e.id JOIN events v ON v.id = e.event_id
+    WHERE s.id = p_share AND e.deleted_at IS NULL AND v.deleted_at IS NULL FOR UPDATE OF e;
   SELECT * INTO v_share FROM shares WHERE id = p_share FOR UPDATE;
   IF v_exp.id IS NULL OR v_share.id IS NULL OR v_share.family_id = v_exp.payer_family THEN PERFORM fail('WEG'); END IF;
   IF v_exp.created_by <> app_person() AND v_exp.payer_family <> app_family() THEN PERFORM fail('KEIN_RECHT'); END IF;
@@ -332,7 +344,7 @@ CREATE FUNCTION trash_expense(p_expense uuid, p_trash boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_exp expenses;
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM lock_money();
   SELECT * INTO v_exp FROM expenses WHERE id = p_expense FOR UPDATE;
   IF v_exp.id IS NULL THEN PERFORM fail('WEG'); END IF;
   IF NOT may_manage(v_exp) THEN PERFORM fail('KEIN_RECHT'); END IF;
@@ -352,8 +364,7 @@ CREATE FUNCTION start_settlement(p_event uuid, p_shares uuid[], p_from uuid[], p
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_id uuid; v_open uuid[];
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
-  LOCK TABLE settlements, shares IN SHARE ROW EXCLUSIVE MODE;
+  PERFORM lock_money();
   IF EXISTS (
     SELECT 1 FROM settlements s JOIN transfers t ON t.settlement_id = s.id
     WHERE s.event_id IS NOT DISTINCT FROM p_event AND s.cancelled_at IS NULL AND t.received_at IS NULL
@@ -388,7 +399,7 @@ CREATE FUNCTION mark_transfer(p_transfer uuid, p_received boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_t transfers; v_s settlements;
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM lock_money();
   SELECT s.* INTO v_s FROM settlements s JOIN transfers t ON t.settlement_id = s.id WHERE t.id = p_transfer FOR UPDATE OF s;
   SELECT * INTO v_t FROM transfers WHERE id = p_transfer FOR UPDATE;
   IF v_t.id IS NULL OR v_s.cancelled_at IS NOT NULL THEN PERFORM fail('WEG'); END IF;
@@ -402,7 +413,7 @@ CREATE FUNCTION cancel_settlement(p_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_s settlements;
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM lock_money();
   SELECT * INTO v_s FROM settlements WHERE id = p_id AND cancelled_at IS NULL FOR UPDATE;
   IF v_s.id IS NULL THEN PERFORM fail('WEG'); END IF;
   IF v_s.created_by <> app_person() AND NOT app_admin() THEN PERFORM fail('KEIN_RECHT'); END IF;
@@ -417,7 +428,7 @@ END $$;
 -- Aufräumen nach festen Fristen: Gelöschtes nach 30 Tagen, Events 12 Monate nach dem Termin, wenn alles ausgeglichen ist.
 CREATE FUNCTION cleanup() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
-  IF app_person() IS NULL THEN PERFORM fail('KEIN_ZUGANG'); END IF;
+  PERFORM lock_money();
   DELETE FROM guests WHERE deleted_at < now() - interval '30 days';
   DELETE FROM tasks WHERE deleted_at < now() - interval '30 days';
   DELETE FROM expenses WHERE deleted_at < now() - interval '30 days';
@@ -458,7 +469,7 @@ GRANT SELECT, INSERT, DELETE ON date_options TO app_user;
 GRANT SELECT, INSERT (event_id, title, qty), UPDATE (deleted_at) ON tasks TO app_user;
 GRANT SELECT ON expenses, shares, settlements, transfers TO app_user;
 GRANT SELECT, INSERT (event_id, text) ON activity TO app_user;
-GRANT EXECUTE ON FUNCTION app_person(), app_family(), app_admin(), app_answers_for(uuid), fix_date(uuid),
+GRANT EXECUTE ON FUNCTION app_person(), app_family(), app_admin(), app_answers_for(uuid), lock_money(), fix_date(uuid),
   save_expense(boolean, uuid, uuid, text, text, uuid, bigint, bigint, integer, uuid[], uuid[], bigint[]),
   set_quantity(uuid, uuid, integer), mark_share(uuid, boolean), trash_expense(uuid, boolean),
   start_settlement(uuid, uuid[], uuid[], uuid[], bigint[]), mark_transfer(uuid, boolean), cancel_settlement(uuid), cleanup() TO app_user;

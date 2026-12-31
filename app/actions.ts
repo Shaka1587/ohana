@@ -43,6 +43,12 @@ async function run(name: string, work: (w: Work) => Promise<string | void>): Pro
   return { ok: true };
 }
 
+/**
+ * Muss vor Änderungen an events stehen: Die Geldfunktionen sperren erst Geld, dann das Event.
+ * Gleiche Reihenfolge überall, sonst könnten zwei Vorgänge aufeinander warten.
+ */
+const LOCK_MONEY: Stmt = { text: "select lock_money()" };
+
 function eventOf(g: Group, eventId: string): EventItem {
   const event = g.events.find((e) => e.id === eventId && !e.deletedAt);
   if (!event) throw new Error("OHANA:WEG");
@@ -71,6 +77,7 @@ export async function saveEventAction(form: FormData): Promise<ActionResult> {
     const columns = ["title", "starts_on", "starts_at", "place", "address", "meeting", "link", "note", "audience", "separate"];
     const casts = ["text", "date", "time", "text", "text", "text", "text", "text", "text", "boolean"];
     const stmts: Stmt[] = [
+      LOCK_MONEY,
       existing
         ? {
             text: `update events set ${columns.map((c, i) => `${c} = $${i + 2}::${casts[i]}`).join(", ")} where id = $1`,
@@ -107,6 +114,7 @@ export async function trashEventAction(form: FormData): Promise<ActionResult> {
   return run("event-loeschen", async ({ g, exec }) => {
     const event = eventOf(g, id(form));
     await exec([
+      LOCK_MONEY,
       { text: "update events set deleted_at = now() where id = $1", params: [event.id] },
       note(event.id, `hat das Event gelöscht: ${event.title}`),
     ]);
@@ -127,6 +135,7 @@ export async function restoreAction(form: FormData): Promise<ActionResult> {
     const label = "title" in item ? item.title : item.name;
     const table = { event: "events", task: "tasks", guest: "guests" } as const;
     await exec([
+      LOCK_MONEY,
       kind === "expense"
         ? { text: "select trash_expense($1, false)", params: [itemId] }
         : { text: `update ${table[kind]} set deleted_at = null where id = $1`, params: [itemId] },

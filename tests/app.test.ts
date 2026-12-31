@@ -435,4 +435,25 @@ describe("Kosten: Rechte und Schutz vor doppeltem Bezahlen", () => {
     expect(g.transfers).toEqual([]);
     await expect(as("dora", A.startSettlementAction, {})).rejects.toThrow(ERROR_TEXT.NICHTS_OFFEN);
   });
+
+  it("getrennt abrechnen lässt sich nicht umschalten, solange Anteile in der laufenden Abrechnung stecken", async () => {
+    const id = await newEvent();
+    await expense("kai", id, { mode: "familie", payer: F.koralle, amount: "10", families: [F.palme] });
+    await as("dora", A.startSettlementAction, {});
+    await expect(as("wim", A.saveEventAction, { ...EVENT, id, separate: "on" })).rejects.toThrow(ERROR_TEXT.LAEUFT_SCHON);
+    const [t] = (await group(db, "test-wim")).transfers;
+    await as("kai", A.markTransferAction, { id: t.id, received: "ja" });
+    await as("wim", A.saveEventAction, { ...EVENT, id, separate: "on" });
+  });
+
+  it("an einem gelöschten Event lässt sich nichts mehr nehmen oder umhaken, auch nicht mit einer alten Seite", async () => {
+    const id = await newEvent();
+    const exp = await expense("kai", id, { mode: "menge", payer: F.koralle, qty: "3", unit: "10" });
+    await as("wim", A.setQuantityAction, { id: exp, n: "1" });
+    const paid = await shareId(exp, F.welle);
+    await as("kai", A.markShareAction, { id: paid, paid: "ja" });
+    await as("dora", A.trashEventAction, { id });
+    await expect(as("pit", A.setQuantityAction, { id: exp, n: "1" })).rejects.toThrow(ERROR_TEXT.WEG);
+    await expect(as("kai", A.markShareAction, { id: paid, paid: "nein" })).rejects.toThrow(ERROR_TEXT.WEG);
+  });
 });
