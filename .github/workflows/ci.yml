@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Secret-Scan über die gesamte Git-Historie.
+      # Kein Token, kein Drittanbieter-Konto: gitleaks wird aus dem Go-Modul-Proxy
+      # gebaut, die Prüfsumme prüft Go gegen sum.golang.org. --redact maskiert
+      # gefundene Werte in der Ausgabe; ein Fund lässt den Schritt fehlschlagen.
+      # Kein --verbose: das gäbe bei einem Fund die Mailadresse des Commit-Autors
+      # ins Log aus (AGENTS.md P0). Fundstelle lokal mit `gitleaks git -v` suchen.
+      - name: Secret-Scan (gitleaks)
+        env:
+          GITLEAKS_VERSION: v8.30.1
+        run: |
+          go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --exit-code 1 .
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typprüfung
+        run: npx tsc --noEmit
+
+      - run: npm test
+
+      # Datenbank, RLS und Rechte prüft dieselbe Suite gegen echtes Postgres im Speicher (PGlite), ohne Secrets.
+      - run: npm audit --audit-level=high
+
+      - name: Build
+        run: npm run build
+
+      - name: Sensible Dateien im PR auflisten
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '^(\.github/|\.claude/|db/)|^(CLAUDE\.md|AGENTS\.md|package\.json|package-lock\.json)$|^(tsconfig[^/]*|next\.config[^/]*|vitest[^/]*)$|\.(test|dbtest)\.[^/]+$' || true)
+          {
+            echo "## Geänderte sensible Dateien"
+            if [ -n "$files" ]; then
+              echo "$files" | sed 's/^/- `/; s/$/`/'
+            else
+              echo "Keine."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
