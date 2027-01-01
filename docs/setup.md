@@ -15,12 +15,14 @@ Nur Namen und IDs, keine Passwörter oder Verbindungsadressen mit Passwort.
 | `DATABASE_URL` | app_user ohne Passwort, je Umgebung der passende Branch | Claude |
 | `DATABASE_PASSWORD` | Passwort von app_user | David |
 | `NEON_AUTH_BASE_URL` | Auth-Adresse des Branches | Claude |
+| `N8N_BASE_URL` | Webhook-Adresse von n8n ohne Pfadende | Claude |
+| `N8N_TOKEN` | dasselbe Token wie im Zugang „Ohana“ in n8n | David |
 | `APP_NAME`, `APP_SHORT_NAME` | Name der Gruppe und Kurzform, bewusst nicht im Repo | Claude |
 
 Der Schlüssel für die Session-Cookies wird aus `DATABASE_PASSWORD` abgeleitet (`lib/auth/server.ts`). Ein neues Passwort meldet alle ab.
 
-## Rechnungen lesen (Vercel AI Gateway)
-Kein Schlüssel nötig: Die App meldet sich mit dem Token an, das Vercel jeder Anfrage mitgibt (`x-vercel-oidc-token`). Modelle und Reihenfolge stehen in `lib/receipt.ts`. Im Log steht bei Problemen `[rechnung-lesen] … grund=http-…`: `403:customer_verification_required` heißt, dass im Vercel-Konto kein Zahlungsmittel hinterlegt ist. Jedes andere 402 oder 403: Guthaben oder Freischaltung des Modells fehlt.
+## Rechnungen lesen (n8n)
+Ablauf „Ohana rechnung-lesen“ in Davids n8n, Vertrag in `docs/n8n.md`. Der Claude-Zugang liegt nur dort. Fehlt eine Variable, geht nur die Eingabe von Hand. Im Log steht bei Problemen `[rechnung-lesen] … grund=…`: `einrichtung` = Variable fehlt, `http-403` = Token stimmt nicht, `http-404` = Ablauf nicht veröffentlicht, `http-502:…` = Claude hat nicht brauchbar geantwortet.
 
 ## Migrationen
 `db/migrations/` spielt Claude ein, erst auf `ci`, nach dem Merge auf `production`. `db/seed/ci.sql` kommt nur auf `ci`.

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../lib/db";
 import { F, P, createTestDb, form, group } from "./helpers";
 
-const session = vi.hoisted(() => ({ user: null as string | null, db: null as unknown, token: null as string | null }));
+const session = vi.hoisted(() => ({ user: null as string | null, db: null as unknown}));
 class Redirect extends Error {
   constructor(readonly to: string) {
     super(`→ ${to}`);
@@ -16,14 +16,13 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers(session.token ? { "x-vercel-oidc-token": session.token } : {}) }));
 vi.mock("../lib/auth/server", () => ({ getSessionUserId: async () => session.user, getAuth: () => ({}) }));
 vi.mock("../lib/db", async (original) => ({ ...(await original<typeof import("../lib/db")>()), getAppDb: async () => session.db }));
 
 import * as A from "../app/actions";
 import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
-import { MAX_PHOTO_BYTES, MODELS, ReadError, parseAnswer, photoType, readPhoto, receiptItems, receiptSummary } from "../lib/receipt";
+import { MAX_PHOTO_BYTES, ReadError, parseAnswer, photoType, readPhoto, receiptItems, receiptSummary } from "../lib/receipt";
 import { balances, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { eaters, eventCosts, openItems } from "../lib/view";
 
@@ -32,7 +31,6 @@ let owner: PGlite;
 beforeEach(async () => {
   ({ db, owner } = await createTestDb());
   session.db = db;
-  session.token = null;
 });
 
 type Values = Record<string, string | string[]>;
@@ -246,7 +244,6 @@ describe("Rechnung: Rechte und Schutz", () => {
 
 describe("Foto lesen", () => {
   const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-  const answer = (data: unknown, stop = "end_turn") => ({ stop_reason: stop, content: [{ type: "thinking" }, { type: "text", text: JSON.stringify(data) }] });
   const GOOD = {
     lesbar: true, lokal: " Zum Anker ", gesamt: 31.4,
     posten: [
@@ -257,40 +254,49 @@ describe("Foto lesen", () => {
   const reply = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
 
   it("fasst gleiche Zeilen mit gleichem Stückpreis zusammen und verwirft Unbrauchbares", () => {
-    expect(parseAnswer(answer(GOOD))).toEqual({
+    expect(parseAnswer(GOOD)).toEqual({
       title: "Zum Anker", total: 3140,
       items: [{ title: "Bier 0,4", qty: 3, cents: 1350 }, { title: "Bier 0,4", qty: 1, cents: 500 }, { title: "Suppe", qty: 1, cents: 1290 }],
     });
   });
 
   it.each([
-    [answer({ lesbar: false, lokal: "", gesamt: 0, posten: [] }), "unlesbar"],
-    [answer(GOOD, "max_tokens"), "abgebrochen"],
-    [answer(GOOD, "refusal"), "abgebrochen"],
-    [{ stop_reason: "end_turn", content: [{ type: "text", text: "kein JSON" }] }, "antwort"],
-    [null, "abgebrochen"],
+    [{ lesbar: false, lokal: "", gesamt: 0, posten: [] }, "unlesbar"],
+    [{ posten: "kaputt" }, "unlesbar"],
+    ["Text", "antwort"],
+    [null, "antwort"],
   ])("unbrauchbare Antwort %#", (body, reason) => expect(() => parseAnswer(body)).toThrow(new ReadError(reason)));
 
+  const ACCESS = { base: "https://n8n.example/webhook/", token: "t" };
   it("erkennt das Format am Inhalt", async () => {
     expect(photoType(JPEG)).toBe("image/jpeg");
     expect(photoType(new TextEncoder().encode("<svg onload=x>"))).toBeNull();
-    const call = reply(answer(GOOD));
-    await expect(readPhoto(new Uint8Array([1, 2, 3]), "t", call)).rejects.toThrow("format");
+    const call = reply(GOOD);
+    await expect(readPhoto(new Uint8Array([1, 2, 3]), ACCESS, call)).rejects.toThrow("format");
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("nimmt das zweite Modell, wenn das erste nicht freigeschaltet ist, und nennt sonst nur die Statuscodes", async () => {
-    const call = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response("geheim", { status: 403 })).mockResolvedValueOnce(new Response(JSON.stringify(answer(GOOD))));
-    expect((await readPhoto(JPEG, "t", call)).items).toHaveLength(3);
-    expect(call.mock.calls.map((c) => JSON.parse(String(c[1]!.body)).model)).toEqual(MODELS);
-    await expect(readPhoto(JPEG, "t", reply({ error: "geheim" }, 402))).rejects.toThrow(/^http-402-402$/);
-    const blocked = { error: { type: "customer_verification_required", message: "geheim" } };
-    await expect(readPhoto(JPEG, "t", reply(blocked, 403))).rejects.toThrow(/^http-403:customer_verification_required-403:customer_verification_required$/);
+  it("schickt Bild und Token nur an den eigenen Ablauf und nennt bei Fehlern nur Status und Kennung", async () => {
+    const call = reply(GOOD) as ReturnType<typeof vi.fn<typeof fetch>>;
+    expect((await readPhoto(JPEG, ACCESS, call)).items).toHaveLength(3);
+    const [url, init] = call.mock.calls[0];
+    expect(url).toBe("https://n8n.example/webhook/rechnung-lesen");
+    expect(init).toMatchObject({ method: "POST", redirect: "error", headers: { "x-ohana-token": "t" } });
+    expect(JSON.parse(String(init!.body))).toEqual({ bild: Buffer.from(JPEG).toString("base64"), typ: "image/jpeg" });
+    await expect(readPhoto(JPEG, ACCESS, reply({ fehler: "refusal" }, 502))).rejects.toThrow(/^http-502:refusal$/);
+    await expect(readPhoto(JPEG, ACCESS, reply({ fehler: "Geheimer Text", message: "geheim" }, 403))).rejects.toThrow(/^http-403$/);
+    await expect(readPhoto(JPEG, ACCESS, vi.fn(async () => { throw new Error("geheim"); }))).rejects.toThrow(/^netz$/);
+  });
+
+  it.each([{ base: undefined, token: "t" }, { base: "https://x", token: "" }, { base: "http://x", token: "t" }])("ohne vollständige Einrichtung geht nichts raus %#", async (access) => {
+    const call = reply(GOOD);
+    await expect(readPhoto(JPEG, access, call)).rejects.toThrow("einrichtung");
+    expect(call).not.toHaveBeenCalled();
   });
 
   it("liest nur für freigeschaltete Personen und nur Fotos in erlaubter Größe; im Log steht nur der Grund", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(reply(answer(GOOD)));
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(reply(GOOD));
     const read = (user: string | null, photo?: Blob) => {
       session.user = user;
       const f = new FormData();
@@ -299,16 +305,16 @@ describe("Foto lesen", () => {
     };
     const photo = new Blob([JPEG]);
     await expect(read(null, photo)).rejects.toMatchObject({ to: "/login" });
-    session.token = "t";
+    vi.stubEnv("N8N_BASE_URL", ACCESS.base);
+    vi.stubEnv("N8N_TOKEN", "t");
     expect(await read("fremd", photo)).toEqual({ ok: false, message: ERROR_TEXT.KEIN_ZUGANG });
     expect(await read("test-pit")).toMatchObject({ ok: false });
     expect(await read("test-pit", new Blob([new Uint8Array(MAX_PHOTO_BYTES + 1)]))).toMatchObject({ ok: false, message: "Das Foto ist zu groß." });
     expect(fetched).not.toHaveBeenCalled();
     expect(await read("test-pit", photo)).toMatchObject({ ok: true, receipt: { total: 3140 } });
-    session.token = null;
-    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    vi.stubEnv("N8N_TOKEN", "");
     expect(await read("test-pit", photo)).toMatchObject({ ok: false });
-    expect(log.mock.calls).toEqual([["[rechnung-lesen] fehlgeschlagen: grund=token"]]);
+    expect(log.mock.calls).toEqual([["[rechnung-lesen] fehlgeschlagen: grund=einrichtung"]]);
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });

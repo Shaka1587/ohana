@@ -2,7 +2,6 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { asUser, getAppDb, type Db, type Stmt } from "../lib/db";
 import { getAuth, getSessionUserId } from "../lib/auth/server";
@@ -291,6 +290,7 @@ export async function saveExpenseAction(form: FormData): Promise<ActionResult> {
 export type ReadResult = { ok: true; receipt: ReadReceipt } | { ok: false; message: string };
 
 const READ_TEXT: Record<string, string> = {
+  einrichtung: "Das Lesen ist noch nicht eingerichtet. Du kannst die Posten von Hand eintragen.",
   format: "Dieses Bild kann ich nicht lesen. Bitte nimm ein normales Foto.",
   unlesbar: "Auf dem Foto war keine Rechnung zu erkennen. Versuch es noch einmal mit mehr Licht und möglichst gerade.",
   zeit: "Das Lesen hat zu lange gedauert. Versuch es noch einmal.",
@@ -306,14 +306,11 @@ export async function readReceiptAction(form: FormData): Promise<ReadResult> {
     const photo = form.get("photo");
     if (!(photo instanceof Blob) || photo.size === 0) throw new InputError("Bitte wähl ein Foto aus.");
     if (photo.size > MAX_PHOTO_BYTES) throw new InputError("Das Foto ist zu groß.");
-    const token = (await headers()).get("x-vercel-oidc-token") ?? process.env.VERCEL_OIDC_TOKEN;
-    if (!token) throw new ReadError("token");
-    return { ok: true, receipt: await readPhoto(new Uint8Array(await photo.arrayBuffer()), token) };
+    const access = { base: process.env.N8N_BASE_URL, token: process.env.N8N_TOKEN };
+    return { ok: true, receipt: await readPhoto(new Uint8Array(await photo.arrayBuffer()), access) };
   } catch (error) {
     if (error instanceof ReadError) {
       console.error(`[rechnung-lesen] fehlgeschlagen: grund=${error.reason}`);
-      // 402 und 403: Bei Vercel fehlt Zahlungsmittel, Guthaben oder Freischaltung (docs/setup.md).
-      if (/^http-40[23]/.test(error.reason)) return { ok: false, message: "Das Lesen ist noch nicht freigeschaltet. Du kannst die Posten von Hand eintragen." };
       return { ok: false, message: READ_TEXT[error.reason] ?? "Das Lesen klappt gerade nicht. Du kannst die Posten von Hand eintragen." };
     }
     const message = errorText(error);
