@@ -20,3 +20,7 @@ Vorschau durch David testen (Login, Teilen-Menü, Dunkelmodus), Merge durch Davi
 - Datenbanktests laufen mit PGlite (Postgres im Speicher, nur Entwicklungsabhängigkeit). Dadurch braucht die CI keine Secrets.
 
 - Rechnung: Was eine Familie schuldet, hängt nur von ihren eigenen Kreuzen ab, nie von denen der anderen. Dadurch bleiben bezahlte Anteile gültig, während andere weiter ankreuzen.
+
+## Später (Davids Entscheidung vom 01.01.2027, erst nach dem Start)
+- Gemeinsame Packliste: nur zentrale Sachen wie Grills, Campingtische, Stühle, keine Liste je Person oder Familie. Grundlage ist „Aufgaben und Mitbringen“ mit Anzahl; es fehlt nur das Übernehmen einer Liste aus einem früheren Event oder einer Vorlage.
+- Essensplan je Tag und Mahlzeit mit kochender Familie. Braucht vorher mehrtägige Events (Enddatum).

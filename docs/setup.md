@@ -7,7 +7,7 @@ Nur Namen und IDs, keine Passwörter oder Verbindungsadressen mit Passwort.
 - Branches: `production` (`br-small-dust-bge4v2e7`) und `ci` (`br-little-moon-bg1lzoyc`, nur erfundene Familien, für Vorschauen).
 - `app_user`: Rolle der App, ohne `BYPASSRLS`. Eigenes Passwort je Branch, von David in der Neon-Konsole erzeugt. Eine per SQL angelegte Rolle braucht vorher ein erstes Passwort per SQL, sonst scheitert „Reset password“.
 - `neondb_owner` nur für Migrationen durch Claude.
-- Neon Auth auf beiden Branches: Code per Mail, Registrierung aus. Davids Konto braucht dort zusätzlich die Rolle `admin`, damit er Personen freischalten kann.
+- Neon Auth auf beiden Branches: Code per Mail, Registrierung aus, Google-Anmeldung entfernt (01.01.2027). Davids Konto braucht dort zusätzlich die Rolle `admin`, damit er Personen freischalten kann.
 
 ## Variablen (Vercel)
 | Name | Inhalt | Wer |
