@@ -30,7 +30,7 @@ import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
 import { balances, lastSettlement, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { loadActivity, loadGroup } from "../lib/store";
-import { agenda, attendance, expenseChoices, familyPeople, openItems, shareText } from "../lib/view";
+import { agenda, attendance, eventCosts, expenseChoices, familyPeople, openItems, shareText } from "../lib/view";
 
 let db: Db;
 let owner: PGlite;
@@ -342,6 +342,56 @@ describe("Events", () => {
     expect(text).toContain("Offen: 10 × Karten");
     expect(text).toContain(`/termin/${id}`);
     expect(text).not.toMatch(/€|Geheimweg/);
+  });
+});
+
+describe("Ein Event für sich abrechnen", () => {
+  const plan = (g: Awaited<ReturnType<typeof group>>, scope: string | null) =>
+    runningSettlement(g, scope)!.transfers.map(({ from, to, cents }) => ({ from, to, cents }));
+
+  it("R10: nur dieses Event, im Gesamtsaldo zählt es bis zum Eingang mit", async () => {
+    const { men, r4 } = await referenceCases();
+    expect(await saldo(men)).toEqual({ welle: -3000, palme: 6000, koralle: 0, duene: -3000 });
+    await as("dirk", A.startSettlementAction, { scope: men });
+    let g = await group(db, "test-wim");
+    const transfers = runningSettlement(g, men)!.transfers;
+    expect(transfers.map((t) => [t.from, t.to, t.cents]).sort()).toEqual([[F.welle, F.palme, 3000], [F.duene, F.palme, 3000]]);
+    expect(runningSettlement(g, null)).toBeNull();
+    expect(openDebts(g, null).some((d) => d.expenseId === r4)).toBe(false);
+    expect(await saldo()).toEqual({ welle: -8134, palme: -3333, koralle: 14467, duene: -3000 });
+    await expect(as("pit", A.markShareAction, { id: await shareId(r4, F.welle), paid: "ja" })).rejects.toThrow(ERROR_TEXT.IN_ABRECHNUNG);
+    for (const t of transfers) await as("pit", A.markTransferAction, { id: t.id, received: "ja" });
+    expect(await saldo()).toEqual({ welle: -5134, palme: -9333, koralle: 14467, duene: 0 });
+    expect(await saldo(men)).toEqual({ welle: 0, palme: 0, koralle: 0, duene: 0 });
+
+    // Ein Haken lässt sich zurücknehmen und steht dann wieder in beiden Salden.
+    await as("pit", A.markTransferAction, { id: transfers.find((t) => t.from === F.duene)!.id, received: "nein" });
+    expect((await saldo()).duene).toBe(-3000);
+    g = await group(db, "test-wim");
+    expect(eventCosts(g, g.events.find((e) => e.id === men)!)).toEqual({ total: 9000, own: 3000, inCashbox: false });
+  });
+
+  it("Kasse und Event laufen nebeneinander, ohne etwas doppelt abzurechnen", async () => {
+    const { event, men } = await referenceCases();
+    await as("dirk", A.startSettlementAction, { scope: men });
+    await as("kai", A.startSettlementAction, {});
+    const g = await group(db, "test-wim");
+    expect(plan(g, null)).toEqual([{ from: F.palme, to: F.koralle, cents: 9333 }, { from: F.welle, to: F.koralle, cents: 5134 }]);
+    expect(await saldo()).toEqual({ welle: -8134, palme: -3333, koralle: 14467, duene: -3000 });
+    await expect(as("kai", A.startSettlementAction, { scope: event })).rejects.toThrow(ERROR_TEXT.NICHTS_OFFEN);
+    await expect(as("kai", A.startSettlementAction, { scope: men })).rejects.toThrow(ERROR_TEXT.LAEUFT_SCHON);
+    expect(eventCosts(g, g.events.find((e) => e.id === event)!)).toMatchObject({ inCashbox: true });
+  });
+
+  it("abbrechen gibt die Anteile an den laufenden Saldo zurück; umschalten geht vorher nicht", async () => {
+    const { men } = await referenceCases();
+    await as("dirk", A.startSettlementAction, { scope: men });
+    await expect(as("pit", A.saveEventAction, { ...EVENT, id: men, separate: "on" })).rejects.toThrow(ERROR_TEXT.SCHON_ABGERECHNET);
+    const { settlement } = runningSettlement(await group(db, "test-wim"), men)!;
+    await as("dirk", A.cancelSettlementAction, { id: settlement.id });
+    const g = await group(db, "test-wim");
+    expect(openDebts(g, men)).toHaveLength(2);
+    expect(openDebts(g, null).filter((d) => d.eventId === men)).toHaveLength(2);
   });
 });
 

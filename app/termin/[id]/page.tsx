@@ -55,7 +55,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       <Coming g={g} event={event} />
       <Tasks g={g} event={event} />
       <Costs g={g} event={event} />
-      {event.separate ? <Settlement g={g} scope={event.id} /> : null}
+      <Settlement g={g} event={event} />
       <details className="fold">
         <summary>Verlauf</summary>
         <div className="card">

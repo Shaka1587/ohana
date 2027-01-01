@@ -44,7 +44,7 @@ export type Debt = { shareId: string; expenseId: string; eventId: string; from: 
 
 type Books = Pick<Group, "events" | "expenses" | "shares">;
 
-/** Offene Anteile, die weder abgehakt sind noch in einer Abrechnung stecken. scope = null: laufender Saldo, sonst getrenntes Event. */
+/** Offene Anteile, die weder abgehakt sind noch in einer Abrechnung stecken. scope = null: laufender Saldo, sonst ein einzelnes Event. */
 export function openDebts(books: Books, scope: string | null): Debt[] {
   const events = new Map(books.events.map((e) => [e.id, e]));
   const expenses = new Map(books.expenses.map((e) => [e.id, e]));
@@ -59,7 +59,7 @@ export function openDebts(books: Books, scope: string | null): Debt[] {
 }
 
 function inScope(event: EventItem, scope: string | null): boolean {
-  return scope === null ? !event.separate : event.separate && event.id === scope;
+  return scope === null ? !event.separate : event.id === scope;
 }
 
 /** Die laufende Abrechnung eines Bereichs, falls noch Zahlungen fehlen. */
@@ -89,7 +89,10 @@ export function lastSettlement(
   return null;
 }
 
-/** Saldo je Familie: offene Anteile plus noch nicht eingegangene Zahlungen. Positiv = bekommt Geld. Summe ist immer 0. */
+/**
+ * Saldo je Familie: offene Anteile plus noch nicht eingegangene Zahlungen. Positiv = bekommt Geld. Summe ist immer 0.
+ * Im laufenden Saldo zählen auch Zahlungen aus der Abrechnung einzelner Events mit: Geld ist erst weg, wenn es angekommen ist.
+ */
 export function balances(g: Books & Pick<Group, "families" | "settlements" | "transfers">, scope: string | null): Map<string, number> {
   const result = new Map(g.families.map((f) => [f.id, 0]));
   const book = (from: string, to: string, cents: number) => {
@@ -97,7 +100,9 @@ export function balances(g: Books & Pick<Group, "families" | "settlements" | "tr
     result.set(to, (result.get(to) ?? 0) + cents);
   };
   for (const d of openDebts(g, scope)) book(d.from, d.to, d.cents);
-  const ids = new Set(g.settlements.filter((s) => !s.cancelled && s.eventId === scope).map((s) => s.id));
+  const running = new Set(g.events.filter((e) => !e.separate).map((e) => e.id));
+  const counts = (s: Settlement) => s.eventId === scope || (scope === null && s.eventId !== null && running.has(s.eventId));
+  const ids = new Set(g.settlements.filter((s) => !s.cancelled && counts(s)).map((s) => s.id));
   for (const t of g.transfers) if (ids.has(t.settlementId) && !t.received) book(t.from, t.to, t.cents);
   return result;
 }

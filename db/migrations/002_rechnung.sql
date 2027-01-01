@@ -181,6 +181,60 @@ BEGIN
   END IF;
 END $$;
 
+-- Jedes Event lässt sich für sich abrechnen, auch wenn es in der Kasse mitläuft (001: nur getrennte Events).
+-- Ein Anteil steckt immer in höchstens einer Abrechnung, Event und Kasse können sich also nicht überschneiden.
+CREATE OR REPLACE FUNCTION start_settlement(p_event uuid, p_shares uuid[], p_from uuid[], p_to uuid[], p_cents bigint[]) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_id uuid; v_open uuid[];
+BEGIN
+  PERFORM lock_money();
+  IF EXISTS (
+    SELECT 1 FROM settlements s JOIN transfers t ON t.settlement_id = s.id
+    WHERE s.event_id IS NOT DISTINCT FROM p_event AND s.cancelled_at IS NULL AND t.received_at IS NULL
+  ) THEN PERFORM fail('LAEUFT_SCHON'); END IF;
+
+  SELECT array_agg(s.id ORDER BY s.id) INTO v_open
+    FROM shares s JOIN expenses e ON e.id = s.expense_id JOIN events v ON v.id = e.event_id
+    WHERE s.paid_at IS NULL AND s.settlement_id IS NULL AND s.family_id <> e.payer_family
+      AND e.deleted_at IS NULL AND v.deleted_at IS NULL
+      AND ((p_event IS NULL AND NOT v.separate) OR v.id = p_event);
+  IF v_open IS NULL THEN PERFORM fail('NICHTS_OFFEN'); END IF;
+  IF v_open IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(p_shares) x) THEN PERFORM fail('VERALTET'); END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM (
+      SELECT s.family_id AS f, -s.cents AS c FROM shares s WHERE s.id = ANY (v_open)
+      UNION ALL SELECT e.payer_family, s.cents FROM shares s JOIN expenses e ON e.id = s.expense_id WHERE s.id = ANY (v_open)
+      UNION ALL SELECT f, c FROM unnest(p_from, p_cents) AS a (f, c)
+      UNION ALL SELECT f, -c FROM unnest(p_to, p_cents) AS b (f, c)
+    ) z GROUP BY f HAVING sum(c) <> 0 OR f IS NULL
+  ) THEN PERFORM fail('VERALTET'); END IF;
+
+  INSERT INTO settlements (event_id, created_by) VALUES (p_event, app_person()) RETURNING id INTO v_id;
+  INSERT INTO transfers (settlement_id, from_family, to_family, cents)
+    SELECT v_id, f, t, c FROM unnest(p_from, p_to, p_cents) AS x (f, t, c);
+  UPDATE shares SET settlement_id = v_id WHERE id = ANY (v_open);
+  RETURN v_id;
+END $$;
+
+CREATE OR REPLACE FUNCTION mark_transfer(p_transfer uuid, p_received boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_t transfers; v_s settlements;
+BEGIN
+  PERFORM lock_money();
+  SELECT s.* INTO v_s FROM settlements s JOIN transfers t ON t.settlement_id = s.id WHERE t.id = p_transfer FOR UPDATE OF s;
+  SELECT * INTO v_t FROM transfers WHERE id = p_transfer FOR UPDATE;
+  IF v_t.id IS NULL OR v_s.cancelled_at IS NOT NULL THEN PERFORM fail('WEG'); END IF;
+  IF v_t.to_family <> app_family() THEN PERFORM fail('KEIN_RECHT'); END IF;
+  -- Event gelöscht: Eine wieder offene Zahlung wäre nirgends mehr zu sehen.
+  IF NOT p_received AND v_s.event_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM events WHERE id = v_s.event_id AND deleted_at IS NULL)
+  THEN PERFORM fail('WEG'); END IF;
+  UPDATE transfers SET received_at = CASE WHEN p_received THEN coalesce(received_at, now()) END,
+                       received_by = CASE WHEN p_received THEN coalesce(received_by, app_person()) END
+    WHERE id = p_transfer;
+END $$;
+
 -- ---------------------------------------------------------------- Rechte
 
 REVOKE ALL ON receipt_items, receipt_claims FROM PUBLIC, app_user;

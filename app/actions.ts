@@ -408,7 +408,7 @@ export async function startSettlementAction(form: FormData): Promise<ActionResul
         text: "select start_settlement($1, $2::uuid[], $3::uuid[], $4::uuid[], $5::bigint[])",
         params: [scope, debts.map((d) => d.shareId), payments.map((p) => p.from), payments.map((p) => p.to), payments.map((p) => p.cents)],
       },
-      note(scope, "hat eine Abrechnung gestartet"),
+      note(scope, scope ? "rechnet dieses Event ab" : "hat eine Abrechnung gestartet"),
     ]);
   });
 }

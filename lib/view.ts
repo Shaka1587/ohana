@@ -2,7 +2,7 @@
 import type { EventItem, Expense, Family, Group, Guest, Kind, Person } from "./model";
 import { formatShort } from "./dates";
 import { receiptSummary } from "./receipt";
-import { openQuantity } from "./split";
+import { openQuantity, runningSettlement } from "./split";
 
 export const AUDIENCE_LABEL = { alle: "Alle", maenner: "Nur Männer", frauen: "Nur Frauen", erwachsene: "Nur Erwachsene", auswahl: "Eigene Auswahl" } as const;
 export const KIND_LABEL = { mann: "Mann", frau: "Frau", kind: "Kind" } as const;
@@ -223,4 +223,19 @@ export function shareText(g: Group, event: EventItem, url: string): string {
   if (open.length) lines.push(`Offen: ${open.join(", ")}`);
   lines.push(url);
   return lines.join("\n");
+}
+
+export type EventCosts = { total: number; own: number; inCashbox: boolean };
+
+/** Kosten eines Events; null ohne Ausgaben. inCashbox: Anteile stecken schon in der laufenden Abrechnung der Kasse. */
+export function eventCosts(g: Group, event: EventItem): EventCosts | null {
+  const expenses = new Map(g.expenses.filter((e) => e.eventId === event.id && !e.deletedAt).map((e) => [e.id, e]));
+  if (expenses.size === 0) return null;
+  const shares = g.shares.filter((s) => expenses.has(s.expenseId));
+  const cashbox = runningSettlement(g, null)?.settlement.id;
+  return {
+    total: [...expenses.values()].reduce((n, e) => n + e.amount, 0),
+    own: shares.filter((s) => s.familyId === g.me.familyId).reduce((n, s) => n + s.cents, 0),
+    inCashbox: shares.some((s) => s.settlementId !== null && s.settlementId === cashbox),
+  };
 }
