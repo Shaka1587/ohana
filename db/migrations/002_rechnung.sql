@@ -114,7 +114,8 @@ BEGIN
 END $$;
 
 -- „Wir hatten n davon.“ Nie mehr als auf der Rechnung steht, auch wenn alle am Tisch gleichzeitig tippen.
-CREATE FUNCTION claim_item(p_item uuid, p_family uuid, p_n integer) RETURNS void
+-- p_parts ist die Teilung, die auf dem Bildschirm stand: Hat inzwischen jemand neu geteilt, hieße dieselbe Zahl etwas anderes.
+CREATE FUNCTION claim_item(p_item uuid, p_family uuid, p_n integer, p_parts integer) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_item receipt_items; v_exp expenses; v_others integer;
 BEGIN
@@ -125,6 +126,7 @@ BEGIN
   IF v_exp.id IS NULL THEN PERFORM fail('WEG'); END IF;
   IF p_family <> app_family() AND NOT may_manage(v_exp) THEN PERFORM fail('KEIN_RECHT'); END IF;
   IF p_n IS NULL OR p_n < 0 THEN PERFORM fail('SUMME'); END IF;
+  IF p_parts IS DISTINCT FROM v_item.parts THEN PERFORM fail('VERALTET'); END IF;
   SELECT coalesce(sum(qty), 0) INTO v_others FROM receipt_claims WHERE item_id = p_item AND family_id <> p_family;
   IF v_others + p_n > v_item.qty * v_item.parts THEN PERFORM fail('NICHT_GENUG'); END IF;
   IF p_n = 0 THEN
@@ -256,10 +258,10 @@ END $$;
 -- ---------------------------------------------------------------- Rechte
 
 REVOKE ALL ON receipt_items, receipt_claims FROM PUBLIC, app_user;
-REVOKE ALL ON FUNCTION refresh_receipt_share(uuid, uuid), claim_item(uuid, uuid, integer), split_item(uuid, integer),
+REVOKE ALL ON FUNCTION refresh_receipt_share(uuid, uuid), claim_item(uuid, uuid, integer, integer), split_item(uuid, integer),
   save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[], integer[]) FROM PUBLIC, app_user;
 GRANT SELECT ON receipt_items, receipt_claims TO app_user;
-GRANT EXECUTE ON FUNCTION claim_item(uuid, uuid, integer), split_item(uuid, integer),
+GRANT EXECUTE ON FUNCTION claim_item(uuid, uuid, integer, integer), split_item(uuid, integer),
   save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[], integer[]) TO app_user;
 
 ALTER TABLE receipt_items ENABLE ROW LEVEL SECURITY;

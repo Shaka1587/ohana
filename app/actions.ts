@@ -37,6 +37,8 @@ async function run(name: string, work: (w: Work) => Promise<string | void>): Pro
   } catch (error) {
     const message = errorText(error);
     if (message === null) console.error(errorLine(name, error));
+    // Jemand war schneller: gleich den neuen Stand zeigen, sonst träfe der nächste Versuch wieder auf den alten.
+    if (/OHANA:(VERALTET|NICHT_GENUG)/.test(String((error as { message?: unknown })?.message))) revalidatePath("/", "layout");
     return { ok: false, message: message ?? GENERIC_ERROR };
   }
   revalidatePath("/", "layout");
@@ -347,9 +349,10 @@ export async function claimItemAction(form: FormData): Promise<ActionResult> {
     if (!item || !expense) throw new Error("OHANA:WEG");
     const family = id(form, "family");
     const n = whole(form, "n", 0, 9999, "Anzahl");
+    const parts = whole(form, "parts", 1, 20, "Teile");
     await exec([
-      { text: "select claim_item($1, $2, $3)", params: [item.id, family, n] },
-      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${amountLabel(n, item.parts)} × ${item.title}`),
+      { text: "select claim_item($1, $2, $3, $4)", params: [item.id, family, n, parts] },
+      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${amountLabel(n, parts)} × ${item.title}`),
     ]);
   });
 }

@@ -59,8 +59,10 @@ async function newReceipt(lines: Line[], amount: string, values: Values = {}) {
   return { event, id };
 }
 const item = async (title: string) => (await now()).items.find((i) => i.title === title)!.id;
-const claim = async (user: string, title: string, family: string, n: number) =>
-  as(user, A.claimItemAction, { id: await item(title), family, n: String(n) });
+const claim = async (user: string, title: string, family: string, n: number, parts?: number) => {
+  const i = (await now()).items.find((x) => x.title === title)!;
+  return as(user, A.claimItemAction, { id: i.id, family, n: String(n), parts: String(parts ?? i.parts) });
+};
 const due = async (id: string) => {
   const sum: Record<string, number> = {};
   for (const s of (await now()).shares.filter((x) => x.expenseId === id)) sum[s.familyId] = (sum[s.familyId] ?? 0) + s.cents;
@@ -181,6 +183,14 @@ describe("Teilen", () => {
     await expect(split("dora", "Wein", 21)).rejects.toThrow("1 bis 20");
   });
 
+  it("wer noch eine alte Teilung sieht, kreuzt nichts Falsches an", async () => {
+    const { id } = await newReceipt([[1, "Wein", "30"]], "30");
+    await split("kai", "Wein", 2);
+    await split("dora", "Wein", 1);
+    await expect(claim("wim", "Wein", F.welle, 1, 2)).rejects.toThrow(ERROR_TEXT.VERALTET);
+    expect(await due(id)).toEqual({});
+  });
+
   it("beim Ändern der Rechnung bleibt die Teilung bekannter Posten", async () => {
     const { event, id } = await newReceipt([[1, "Wein", "30"]], "30");
     await split("kai", "Wein", 4);
@@ -268,7 +278,7 @@ describe("Rechnung: Rechte und Schutz", () => {
     const bier = await item("Bier");
     await claim("wim", "Bier", F.welle, 1);
     await as("pit", A.trashExpenseAction, { id });
-    await expect(asUser(db, "test-wim", [{ text: "select claim_item($1, $2, 2)", params: [bier, F.welle] }])).rejects.toThrow("WEG");
+    await expect(asUser(db, "test-wim", [{ text: "select claim_item($1, $2, 2, 1)", params: [bier, F.welle] }])).rejects.toThrow("WEG");
     await as("pit", A.restoreAction, { kind: "expense", id });
     expect(await due(id)).toEqual({ [F.welle]: 400 });
     await as("pit", A.trashExpenseAction, { id });

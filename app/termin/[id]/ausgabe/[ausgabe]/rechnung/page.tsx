@@ -71,6 +71,7 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
                 single={i.qty * i.parts === 1 ? (own ? ["Hatten wir", "✓ Wir"] : ["Ankreuzen", "✓ Dabei"]) : undefined}
               >
                 <input type="hidden" name="family" value={family} />
+                <input type="hidden" name="parts" value={i.parts} />
               </Stepper>
             </div>
           );
