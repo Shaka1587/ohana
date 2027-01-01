@@ -1,10 +1,11 @@
 /** Liest das ganze Bild der Gruppe in einem Zug. Sechs Familien sind wenig Daten; dafür rechnet alles auf demselben Stand. */
 import { asUser, type Db, type Row, type Stmt } from "./db";
 import type * as M from "./model";
+import { firstNames } from "./view";
 
 const QUERIES = {
   me: `select app_person()::text as id`,
-  families: `select id::text, name, sort from families order by sort, created_at, id`,
+  families: `select id::text, name as surname, sort from families order by sort, created_at, id`,
   persons: `select id::text, family_id::text as "familyId", name, kind, has_login as "hasLogin", is_admin as "isAdmin", active, removed
     from persons order by family_id, case kind when 'kind' then 1 else 0 end, name, id`,
   events: `select id::text, title, starts_on::text as day, to_char(starts_at, 'HH24:MI') as time, place, address, meeting, link, note,
@@ -39,6 +40,7 @@ export async function loadGroup(db: Db, userId: string): Promise<M.Group | null>
   const { me: meRows, ...rest } = data;
   const group = rest as unknown as Omit<M.Group, "me">;
   const me = group.persons.find((p) => p.id === meRows[0]?.id);
+  group.families = group.families.map((f) => ({ ...f, name: f.surname || firstNames(group.persons, f.id) }));
   return me ? { ...group, me } : null;
 }
 
