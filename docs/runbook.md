@@ -5,14 +5,15 @@ Einstieg für jede Sitzung. Am Ende „Stand“ und „Nächster Schritt“ aktu
 ## Stand (01.01.2027)
 | Bereich | Stand |
 | --- | --- |
-| Auftrag 001 (Version 1) | gebaut, PR #1 offen, Codex nach Runde 5 ohne Befund |
-| Auftrag 002 (Rechnung fotografieren und ankreuzen) | gebaut auf `auftrag-002`, baut auf PR #1 auf. Lesen mit Foto klappt (Test durch David am 01.01.2027), über n8n (`docs/n8n.md`), Ablauf veröffentlicht, Token seit 01.01.2027 in n8n und Vercel |
+| Auftrag 001 und 002 | am 01.01.2027 nach `main` gemergt (Davids Freigabe). Rechnungen lesen läuft über n8n (`docs/n8n.md`) |
 | Datenbank `ci` | Migration 001, 002 und Seed eingespielt, Prüfsumme (`db/fingerprint.sql`) stimmt; Davids Testkonto hat die Verwaltung. Seit 31.12. stehen dort auf seinen Wunsch die echten Vornamen (Familie A–F) statt der erfundenen, nur in der Datenbank; Seed und Tests bleiben erfunden |
-| Datenbank `production` | angelegt, leer; Migration nach dem Merge |
+| Datenbank `production` | seit 01.01.2027: Migration 001 und 002 eingespielt, Prüfsumme gleich wie `ci`; Familien angelegt, Davids Konto hat die Verwaltung. Adresse: `ohana-silk.vercel.app` |
 | Vercel | Projekt `ohana`, Variablen ohne Passwort gesetzt; `DATABASE_PASSWORD` für Preview von David eingetragen (31.12.), Production folgt nach dem Merge. Vor dem Start: Schutz der Produktionsadresse so stellen, dass Freunde ohne Vercel-Konto hineinkommen (Vorschauen bleiben geschützt) |
 
 ## Nächster Schritt
-Vorschau durch David testen (Login, Teilen-Menü, Dunkelmodus), Merge durch David, dann Migration auf `production`, echte Familien eintragen und mit einer zweiten Familie an einer Sitzung testen.
+1. David setzt das Passwort von `app_user` auf `production` und trägt es als `DATABASE_PASSWORD` (Production) in Vercel ein, danach neu veröffentlichen.
+2. Anmeldung durch David prüfen, dann die Produktionsadresse für Personen ohne Vercel-Konto öffnen (Vorschauen bleiben geschützt).
+3. Zweite Familie freischalten und an einer Sitzung testen. Dabei prüfen: Login-Mail im Posteingang, Teilen-Menü, Dunkelmodus.
 
 ## Bewusste Entscheidungen
 - Eine Installation ist eine Gruppe. Alle freigeschalteten Personen dürfen alles lesen, auch Events, die nicht für sie sind („Weitere Termine“).
