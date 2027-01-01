@@ -60,8 +60,8 @@ export type Share = {
   paid: boolean;
   settlementId: string | null;
 };
-/** Zeile einer Rechnung. cents ist der Preis der ganzen Zeile, nicht pro Stück. */
-export type ReceiptItem = { id: string; expenseId: string; title: string; qty: number; cents: number };
+/** Zeile einer Rechnung. cents ist der Preis der ganzen Zeile, parts die Teile je Stück (Platte für 3). Kreuze zählen in Teilen. */
+export type ReceiptItem = { id: string; expenseId: string; title: string; qty: number; cents: number; parts: number };
 export type ReceiptClaim = { itemId: string; familyId: string; qty: number };
 export type Settlement = { id: string; eventId: string | null; createdBy: string; day: string; cancelled: boolean };
 export type Transfer = { id: string; settlementId: string; from: string; to: string; cents: number; received: boolean };

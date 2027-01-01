@@ -22,7 +22,8 @@ vi.mock("../lib/db", async (original) => ({ ...(await original<typeof import("..
 import * as A from "../app/actions";
 import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
-import { MAX_PHOTO_BYTES, ReadError, parseAnswer, photoType, readPhoto, receiptItems, receiptSummary } from "../lib/receipt";
+import { partsFromTitle } from "../lib/forms";
+import { MAX_PHOTO_BYTES, amountLabel, ReadError, parseAnswer, photoType, readPhoto, receiptItems, receiptSummary } from "../lib/receipt";
 import { balances, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { eaters, eventCosts, openItems } from "../lib/view";
 
@@ -143,6 +144,56 @@ describe("Referenzwerte Rechnung", () => {
       for (const [, family] of users) if (family !== F.palme) expect(shares[family] ?? 0).toBe(Number((BigInt(expense.amount) * weight[family]) / sum));
     }
   }, 60_000);
+});
+
+describe("Teilen", () => {
+  const split = async (user: string, title: string, parts: number) => as(user, A.splitItemAction, { id: await item(title), parts: String(parts) });
+
+  it("R11: Flasche durch 4, Platte für 3 von selbst in drei Teilen", async () => {
+    const { id } = await newReceipt([[1, "Wein", "30"], [1, "Platte für 3", "90"]], "132");
+    await split("kai", "Wein", 4);
+    await claim("wim", "Wein", F.welle, 1);
+    await claim("wim", "Platte für 3", F.welle, 1);
+    await claim("kai", "Wein", F.koralle, 2);
+    await claim("kai", "Platte für 3", F.koralle, 1);
+    await expect(claim("dirk", "Platte für 3", F.duene, 2)).rejects.toThrow(ERROR_TEXT.NICHT_GENUG);
+    await claim("pit", "Wein", F.palme, 1);
+    await claim("pit", "Platte für 3", F.palme, 1);
+    expect(await due(id)).toEqual({ [F.welle]: 4125, [F.koralle]: 4950, [F.palme]: 4125 });
+    const g = await now();
+    expect(receiptSummary(g, g.expenses.at(-1)!)).toMatchObject({ openPieces: 0, openCents: 0 });
+  });
+
+  it("nachträglich teilen rechnet Kreuze um und ändert keinen Betrag, auch keinen bezahlten", async () => {
+    const { id } = await newReceipt([[2, "Wein", "60"]], "60");
+    await claim("wim", "Wein", F.welle, 1);
+    const welle = (await now()).shares.find((s) => s.expenseId === id && s.familyId === F.welle)!.id;
+    await as("pit", A.markShareAction, { id: welle, paid: "ja" });
+    await split("dora", "Wein", 3);
+    expect(await due(id)).toEqual({ [F.welle]: 3000 });
+    expect(receiptItems(await now(), id)[0]).toMatchObject({ parts: 3, free: 3, by: [{ qty: 3 }] });
+    await claim("kai", "Wein", F.koralle, 1);
+    expect(await due(id)).toEqual({ [F.welle]: 3000, [F.koralle]: 1000 });
+    // 1/3 lässt sich nicht in Viertel umrechnen, wohl aber in Sechstel.
+    await expect(split("dora", "Wein", 4)).rejects.toThrow(ERROR_TEXT.TEILUNG);
+    await split("dora", "Wein", 6);
+    expect(receiptItems(await now(), id)[0].by.map((x) => x.qty)).toEqual([6, 2]);
+    await expect(split("dora", "Wein", 21)).rejects.toThrow("1 bis 20");
+  });
+
+  it("beim Ändern der Rechnung bleibt die Teilung bekannter Posten", async () => {
+    const { event, id } = await newReceipt([[1, "Wein", "30"]], "30");
+    await split("kai", "Wein", 4);
+    await claim("kai", "Wein", F.koralle, 3);
+    await as("pit", A.saveReceiptAction, { id, eventId: event, title: "x", payer: F.palme, amount: "40", ...columns([[1, "Rotwein für 2", "40", await item("Wein")]]) });
+    expect((await now()).items[0]).toMatchObject({ title: "Rotwein für 2", parts: 4 });
+    expect(await due(id)).toEqual({ [F.koralle]: 3000 });
+  });
+
+  it("erkennt „für 3“ im Namen, aber keine Preise oder Mengen", () => {
+    expect(["Fischplatte für 3", "Vorsp.platte f. 4 P.", "Platte für 2 Personen", "Menü für 25 €", "Wein für 1", "Bier 0,3", "Platte für 2,5"].map(partsFromTitle)).toEqual([3, 4, 2, 1, 1, 1, 1]);
+    expect([amountLabel(1, 3), amountLabel(3, 3), amountLabel(4, 3), amountLabel(0, 4), amountLabel(2, 1)]).toEqual(["1/3", "1", "4/3", "0", "2"]);
+  });
 });
 
 describe("Rechnung: Rechte und Schutz", () => {

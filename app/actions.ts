@@ -13,7 +13,7 @@ import { choice, id, ids, readEvent, readExpense, readReceipt, text, whole } fro
 import { formatShort } from "../lib/dates";
 import { formatEuro } from "../lib/money";
 import type { EventItem, Group } from "../lib/model";
-import { MAX_PHOTO_BYTES, ReadError, readPhoto, type ReadReceipt } from "../lib/receipt";
+import { MAX_PHOTO_BYTES, amountLabel, ReadError, readPhoto, type ReadReceipt } from "../lib/receipt";
 import { openDebts, planPayments } from "../lib/split";
 import { loadGroup, note } from "../lib/store";
 import { familyName, isPolling, personLabel } from "../lib/view";
@@ -328,10 +328,10 @@ export async function saveReceiptAction(form: FormData): Promise<ActionResult> {
     const expenseId = existing?.id ?? randomUUID();
     await exec([
       {
-        text: "select save_receipt($1, $2, $3, $4, $5, $6, $7::uuid[], $8::text[], $9::int[], $10::bigint[])",
+        text: "select save_receipt($1, $2, $3, $4, $5, $6, $7::uuid[], $8::text[], $9::int[], $10::bigint[], $11::int[])",
         params: [
           !existing, expenseId, event.id, x.title, x.payer, x.amount,
-          x.items.map((i) => i.id), x.items.map((i) => i.title), x.items.map((i) => i.qty), x.items.map((i) => i.cents),
+          x.items.map((i) => i.id), x.items.map((i) => i.title), x.items.map((i) => i.qty), x.items.map((i) => i.cents), x.items.map((i) => i.parts),
         ],
       },
       note(event.id, `${existing ? "hat die Rechnung geändert" : "hat eine Rechnung eingetragen"}: ${x.title}, ${formatEuro(x.amount)}, bezahlt von ${familyName(g, x.payer)}`),
@@ -346,10 +346,24 @@ export async function claimItemAction(form: FormData): Promise<ActionResult> {
     const expense = item && g.expenses.find((e) => e.id === item.expenseId && !e.deletedAt);
     if (!item || !expense) throw new Error("OHANA:WEG");
     const family = id(form, "family");
-    const n = whole(form, "n", 0, 999, "Anzahl");
+    const n = whole(form, "n", 0, 9999, "Anzahl");
     await exec([
       { text: "select claim_item($1, $2, $3)", params: [item.id, family, n] },
-      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${n} × ${item.title}`),
+      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${amountLabel(n, item.parts)} × ${item.title}`),
+    ]);
+  });
+}
+
+/** Ein Stück in Teile teilen (Platte durch 3). Wer wie viel hatte, ändert sich dadurch nicht. */
+export async function splitItemAction(form: FormData): Promise<ActionResult> {
+  return run("teilen", async ({ g, exec }) => {
+    const item = g.items.find((i) => i.id === id(form));
+    const expense = item && g.expenses.find((e) => e.id === item.expenseId && !e.deletedAt);
+    if (!item || !expense) throw new Error("OHANA:WEG");
+    const parts = whole(form, "parts", 1, 20, "Teile");
+    await exec([
+      { text: "select split_item($1, $2)", params: [item.id, parts] },
+      note(expense.eventId, parts === 1 ? `teilt nicht mehr: ${item.title}` : `teilt durch ${parts}: ${item.title}`),
     ]);
   });
 }

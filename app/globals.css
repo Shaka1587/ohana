@@ -137,6 +137,12 @@ a.chip[aria-current="true"],
 .receipt-row input { padding-inline: 8px; }
 .receipt-row input[name="itemPrice"], .receipt-row input[name="itemQty"] { text-align: right; }
 .receipt-row button { min-width: 28px; padding: 0; text-decoration: none; }
+.split summary { font-size: 0.85rem; font-weight: 500; padding: 6px 0 2px; }
+.split-by fieldset { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+.split-by button { min-width: 44px; padding-inline: 10px; }
+.line:has(.split[open]) { flex-wrap: wrap; }
+.line:has(.split[open]) > :first-child { flex: 1 1 100%; }
+.line:has(.split[open]) > :last-child { margin-left: auto; }
 .sticky { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); border: 1px solid var(--line); }
 .small-link { display: inline-block; padding: 8px 0 2px; }
 .infos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 0; }

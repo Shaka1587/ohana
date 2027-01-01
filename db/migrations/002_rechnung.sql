@@ -15,14 +15,16 @@ CREATE TABLE receipt_items (
   title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
   qty integer NOT NULL CHECK (qty BETWEEN 1 AND 999),
   -- Preis der ganzen Zeile, nicht pro Stück: So gehen auch krumme Stückpreise auf.
-  cents bigint NOT NULL CHECK (cents BETWEEN 1 AND 10000000)
+  cents bigint NOT NULL CHECK (cents BETWEEN 1 AND 10000000),
+  -- In wie viele Teile jedes Stück geteilt ist (Platte für 3, Flasche für 4). Kreuze zählen in Teilen.
+  parts integer NOT NULL DEFAULT 1 CHECK (parts BETWEEN 1 AND 20)
 );
 CREATE INDEX receipt_items_expense ON receipt_items (expense_id);
 
 CREATE TABLE receipt_claims (
   item_id uuid NOT NULL REFERENCES receipt_items (id) ON DELETE CASCADE,
   family_id uuid NOT NULL REFERENCES families (id),
-  qty integer NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  qty integer NOT NULL CHECK (qty BETWEEN 1 AND 9999),
   PRIMARY KEY (item_id, family_id)
 );
 
@@ -36,7 +38,7 @@ BEGIN
   SELECT sum(cents) INTO v_total FROM receipt_items WHERE expense_id = p_expense;
   -- Exakt als gekürzter Bruch v_num / v_den: Dezimalzahlen lägen bei 1/3 + 2/3 knapp daneben und könnten einen Cent kosten.
   FOR v_item IN
-    SELECT i.cents * c.qty AS part, i.qty FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id
+    SELECT i.cents * c.qty AS part, i.qty * i.parts AS qty FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id
     WHERE i.expense_id = p_expense AND c.family_id = p_family
   LOOP
     v_num := v_num * v_item.qty + v_item.part * v_den;
@@ -48,7 +50,7 @@ BEGIN
   v_due := div(v_exp.amount_cents * v_num, v_total * v_den);
   IF p_family = v_exp.payer_family AND NOT EXISTS (
     SELECT 1 FROM receipt_items i WHERE i.expense_id = p_expense
-      AND i.qty > (SELECT coalesce(sum(c.qty), 0) FROM receipt_claims c WHERE c.item_id = i.id)
+      AND i.qty * i.parts > (SELECT coalesce(sum(c.qty), 0) FROM receipt_claims c WHERE c.item_id = i.id)
   ) THEN
     -- Alles angekreuzt: Die zahlende Familie trägt den Rest, also auch übrige Cent.
     SELECT v_exp.amount_cents - coalesce(sum(cents), 0) INTO v_due FROM shares WHERE expense_id = p_expense AND family_id <> p_family;
@@ -67,7 +69,7 @@ END $$;
 -- Rechnung anlegen oder ändern. Posten mit bekannter ID behalten ihre Kreuze, fehlende Posten fallen weg.
 CREATE FUNCTION save_receipt(
   p_new boolean, p_id uuid, p_event uuid, p_title text, p_payer uuid, p_amount bigint,
-  p_items uuid[], p_titles text[], p_qtys integer[], p_cents bigint[]
+  p_items uuid[], p_titles text[], p_qtys integer[], p_cents bigint[], p_parts integer[]
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_old expenses; v_family uuid;
 BEGIN
@@ -75,7 +77,7 @@ BEGIN
   PERFORM 1 FROM events WHERE id = p_event AND deleted_at IS NULL FOR SHARE;
   IF NOT FOUND THEN PERFORM fail('WEG'); END IF;
   IF coalesce(cardinality(p_items), 0) NOT BETWEEN 1 AND 100 OR cardinality(p_titles) <> cardinality(p_items)
-    OR cardinality(p_qtys) <> cardinality(p_items) OR cardinality(p_cents) <> cardinality(p_items)
+    OR cardinality(p_qtys) <> cardinality(p_items) OR cardinality(p_cents) <> cardinality(p_items) OR cardinality(p_parts) <> cardinality(p_items)
     OR (SELECT count(DISTINCT i) FROM unnest(p_items) i) <> cardinality(p_items)
   THEN PERFORM fail('SUMME'); END IF;
 
@@ -94,14 +96,15 @@ BEGIN
     DELETE FROM receipt_items WHERE expense_id = p_id AND id <> ALL (p_items);
   END IF;
 
-  INSERT INTO receipt_items AS r (id, expense_id, sort, title, qty, cents)
-    SELECT i, p_id, n, t, q, c FROM unnest(p_items, p_titles, p_qtys, p_cents) WITH ORDINALITY AS x (i, t, q, c, n)
+  INSERT INTO receipt_items AS r (id, expense_id, sort, title, qty, cents, parts)
+    SELECT i, p_id, n, t, q, c, k FROM unnest(p_items, p_titles, p_qtys, p_cents, p_parts) WITH ORDINALITY AS x (i, t, q, c, k, n)
+    -- Die Teilung bekannter Posten bleibt, sonst passten die Kreuze nicht mehr.
     ON CONFLICT (id) DO UPDATE SET sort = excluded.sort, title = excluded.title, qty = excluded.qty, cents = excluded.cents
       WHERE r.expense_id = p_id;
   -- Eine ID aus einer anderen Rechnung wurde oben still übergangen.
   IF (SELECT count(*) FROM receipt_items WHERE expense_id = p_id) <> cardinality(p_items) THEN PERFORM fail('WEG'); END IF;
   IF EXISTS (
-    SELECT 1 FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id WHERE i.expense_id = p_id GROUP BY i.id HAVING sum(c.qty) > i.qty
+    SELECT 1 FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id WHERE i.expense_id = p_id GROUP BY i.id HAVING sum(c.qty) > i.qty * i.parts
   ) THEN PERFORM fail('NICHT_GENUG'); END IF;
 
   FOR v_family IN
@@ -123,7 +126,7 @@ BEGIN
   IF p_family <> app_family() AND NOT may_manage(v_exp) THEN PERFORM fail('KEIN_RECHT'); END IF;
   IF p_n IS NULL OR p_n < 0 THEN PERFORM fail('SUMME'); END IF;
   SELECT coalesce(sum(qty), 0) INTO v_others FROM receipt_claims WHERE item_id = p_item AND family_id <> p_family;
-  IF v_others + p_n > v_item.qty THEN PERFORM fail('NICHT_GENUG'); END IF;
+  IF v_others + p_n > v_item.qty * v_item.parts THEN PERFORM fail('NICHT_GENUG'); END IF;
   IF p_n = 0 THEN
     DELETE FROM receipt_claims WHERE item_id = p_item AND family_id = p_family;
   ELSE
@@ -132,6 +135,21 @@ BEGIN
   END IF;
   IF p_family <> v_exp.payer_family THEN PERFORM refresh_receipt_share(v_exp.id, p_family); END IF;
   PERFORM refresh_receipt_share(v_exp.id, v_exp.payer_family);
+END $$;
+
+-- „Wir haben uns das geteilt.“ Darf jede Person: Vorhandene Kreuze werden nur umgerechnet, niemand schuldet dadurch mehr oder weniger.
+CREATE FUNCTION split_item(p_item uuid, p_parts integer) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_item receipt_items;
+BEGIN
+  PERFORM lock_money();
+  SELECT i.* INTO v_item FROM receipt_items i JOIN expenses e ON e.id = i.expense_id JOIN events v ON v.id = e.event_id
+    WHERE i.id = p_item AND e.deleted_at IS NULL AND v.deleted_at IS NULL FOR UPDATE OF i;
+  IF v_item.id IS NULL THEN PERFORM fail('WEG'); END IF;
+  IF p_parts IS NULL OR p_parts NOT BETWEEN 1 AND 20 THEN PERFORM fail('SUMME'); END IF;
+  IF EXISTS (SELECT 1 FROM receipt_claims WHERE item_id = p_item AND qty * p_parts % v_item.parts <> 0) THEN PERFORM fail('TEILUNG'); END IF;
+  UPDATE receipt_claims SET qty = qty * p_parts / v_item.parts WHERE item_id = p_item;
+  UPDATE receipt_items SET parts = p_parts WHERE id = p_item;
 END $$;
 
 -- Wie in 001, dazu die Sperre für Rechnungen am Anfang.
@@ -238,11 +256,11 @@ END $$;
 -- ---------------------------------------------------------------- Rechte
 
 REVOKE ALL ON receipt_items, receipt_claims FROM PUBLIC, app_user;
-REVOKE ALL ON FUNCTION refresh_receipt_share(uuid, uuid), claim_item(uuid, uuid, integer),
-  save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[]) FROM PUBLIC, app_user;
+REVOKE ALL ON FUNCTION refresh_receipt_share(uuid, uuid), claim_item(uuid, uuid, integer), split_item(uuid, integer),
+  save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[], integer[]) FROM PUBLIC, app_user;
 GRANT SELECT ON receipt_items, receipt_claims TO app_user;
-GRANT EXECUTE ON FUNCTION claim_item(uuid, uuid, integer),
-  save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[]) TO app_user;
+GRANT EXECUTE ON FUNCTION claim_item(uuid, uuid, integer), split_item(uuid, integer),
+  save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[], integer[]) TO app_user;
 
 ALTER TABLE receipt_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE receipt_items FORCE ROW LEVEL SECURITY;

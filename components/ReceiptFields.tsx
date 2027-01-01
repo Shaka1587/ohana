@@ -117,7 +117,7 @@ export function ReceiptFields({ items, amount, onTitle, onBusy }: Props) {
         <button type="button" onClick={() => setRows((old) => [...old, newRow()])}>
           + Posten
         </button>
-        <p className="hint">Der Preis gilt für die ganze Zeile. Etwas geteilt, zum Beispiel eine Platte für vier? Anzahl auf 4 setzen, dann nimmt sich jeder ein Viertel.</p>
+        <p className="hint">Der Preis gilt für die ganze Zeile. Geteilte Platten und Flaschen teilt ihr gleich beim Ankreuzen auf.</p>
       </fieldset>
 
       <label>

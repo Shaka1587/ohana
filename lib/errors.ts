@@ -12,6 +12,7 @@ export const ERROR_TEXT: Record<string, string> = {
   VERALTET: "Inzwischen hat sich etwas geändert. Schau kurz drüber und versuch es noch einmal.",
   NOCH_OFFEN: "An diesem Event ist noch Geld offen. Gleicht das erst aus.",
   SUMME: "Die Aufteilung geht nicht auf. Bitte prüf die Eingaben.",
+  TEILUNG: "Davon ist schon ein Teil angekreuzt, der dann nicht mehr aufgeht. Nehmt die Kreuze kurz raus und teilt neu.",
   WEG: "Das gibt es nicht mehr. Vielleicht wurde es gerade gelöscht.",
 };
 export const GENERIC_ERROR = "Das hat nicht geklappt. Bitte versuch es noch einmal.";

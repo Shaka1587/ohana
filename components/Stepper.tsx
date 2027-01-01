@@ -10,6 +10,8 @@ type Props = {
   label: string;
   /** Bei Einzelstücken statt Minus und Plus ein Knopf mit diesen Beschriftungen (aus, an). */
   single?: [off: string, on: string];
+  /** Anzeige statt der bloßen Zahl, zum Beispiel „1/3“. */
+  shown?: string;
   children?: ReactNode;
 };
 
@@ -34,7 +36,7 @@ export function Stepper(p: Props) {
       <button name="n" value={p.value - 1} disabled={p.value === 0} aria-label={`${p.label}: eins weniger`}>
         −
       </button>
-      <output>{p.value}</output>
+      <output>{p.shown ?? p.value}</output>
       <button name="n" value={p.value + 1} disabled={p.free === 0} aria-label={`${p.label}: eins mehr`}>
         +
       </button>
