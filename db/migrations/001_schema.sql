@@ -56,7 +56,7 @@ CREATE TABLE events (
   meeting text NOT NULL DEFAULT '' CHECK (char_length(meeting) <= 200),
   link text NOT NULL DEFAULT '' CHECK (link = '' OR (link ~ '^https?://' AND char_length(link) <= 500)),
   note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 2000),
-  audience text NOT NULL DEFAULT 'alle' CHECK (audience IN ('alle', 'maenner', 'frauen', 'auswahl')),
+  audience text NOT NULL DEFAULT 'alle' CHECK (audience IN ('alle', 'maenner', 'frauen', 'erwachsene', 'auswahl')),
   separate boolean NOT NULL DEFAULT false,
   created_by uuid NOT NULL DEFAULT app_person() REFERENCES persons (id),
   created_at timestamptz NOT NULL DEFAULT now(),

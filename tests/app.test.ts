@@ -30,7 +30,7 @@ import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
 import { balances, lastSettlement, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { loadActivity, loadGroup } from "../lib/store";
-import { agenda, attendance, openItems, shareText } from "../lib/view";
+import { agenda, attendance, expenseChoices, openItems, shareText } from "../lib/view";
 
 let db: Db;
 let owner: PGlite;
@@ -495,5 +495,44 @@ describe("Gleiche Vornamen", () => {
     expect(text).toMatch(/Antwort fehlt: .*Pia/);
     expect(text).not.toContain("Pia (");
     expect((await loadActivity(db, "test-wim", id, 1))[0].text).toBe("sagt zu für Wanda, Willi (Welle)");
+  });
+});
+
+describe("Wer bei einer Ausgabe zur Wahl steht", () => {
+  const names = (x: { name: string }[]) => x.map((c) => c.name).sort();
+  const choices = async (eventId: string, expenseId?: string) => {
+    const g = await group(db, "test-wim");
+    const c = expenseChoices(g, g.events.find((e) => e.id === eventId)!, g.expenses.find((e) => e.id === expenseId));
+    const name = (id: string) => [...g.persons, ...g.guests, ...g.families].find((x) => x.id === id)!.name;
+    return { shown: names(c.shown), more: names(c.more), people: c.chosenPeople.map(name).sort(), families: c.chosenFamilies.map(name).sort() };
+  };
+
+  it("Herrensitzung: nur Teilnehmende, alle angehakt; Eingeladene ohne Zusage eingeklappt; nie Frauen oder Kinder", async () => {
+    const id = await newEvent("wim", { audience: "maenner" });
+    expect(await choices(id)).toMatchObject({ shown: ["Dirk", "Kai", "Pit", "Wim"], more: [], people: ["Dirk", "Kai", "Pit", "Wim"] });
+    await as("wim", A.respondAction, { id, status: "ja", person: [P.wim, P.pit, P.dirk] });
+    await as("kai", A.respondAction, { id, status: "nein", person: P.kai });
+    await as("pit", A.addGuestAction, { id, name: "Gustav" });
+    expect(await choices(id)).toEqual({
+      shown: ["Dirk", "Gustav", "Pit", "Wim"],
+      more: ["Kai"],
+      people: ["Dirk", "Gustav", "Pit", "Wim"],
+      families: ["Düne", "Palme", "Welle"],
+    });
+  });
+
+  it("beim Ändern bleibt die gespeicherte Auswahl, auch wenn jemand inzwischen abgesagt hat", async () => {
+    const id = await newEvent("wim", { audience: "maenner" });
+    await as("wim", A.respondAction, { id, status: "ja", person: [P.wim, P.pit, P.dirk] });
+    const exp = await expense("wim", id, { mode: "person", payer: F.welle, amount: "20", participants: [P.wim, P.pit] });
+    await as("pit", A.respondAction, { id, status: "nein", person: P.pit });
+    expect(await choices(id, exp)).toMatchObject({ shown: ["Dirk", "Pit", "Wim"], people: ["Pit", "Wim"] });
+    const fam = await expense("wim", id, { mode: "familie", payer: F.welle, amount: "20", families: [F.koralle] });
+    expect(await choices(id, fam)).toMatchObject({ families: ["Koralle"] });
+  });
+
+  it("„Nur Erwachsene“ lädt alle außer Kindern ein", async () => {
+    const id = await newEvent("wim", { audience: "erwachsene" });
+    expect((await choices(id)).shown).toEqual(["Dirk", "Dora", "Kai", "Kira", "Pia", "Pit", "Wanda", "Wim"]);
   });
 });

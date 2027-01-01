@@ -1,7 +1,7 @@
 /** Datenbild der Gruppe, wie es lib/store.ts lädt. Datum „YYYY-MM-DD“, Uhrzeit „HH:MM“. */
 
 export type Kind = "mann" | "frau" | "kind";
-export type Audience = "alle" | "maenner" | "frauen" | "auswahl";
+export type Audience = "alle" | "maenner" | "frauen" | "erwachsene" | "auswahl";
 export type Vote = "ja" | "vielleicht" | "nein";
 export type Mode = "familie" | "person" | "menge";
 

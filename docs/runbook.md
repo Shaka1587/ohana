@@ -2,7 +2,7 @@
 
 Einstieg für jede Sitzung. Am Ende „Stand“ und „Nächster Schritt“ aktualisieren. Keine Secrets, Mailadressen oder echten Namen.
 
-## Stand (31.12.2026)
+## Stand (01.01.2027)
 | Bereich | Stand |
 | --- | --- |
 | Auftrag 001 (Version 1) | gebaut, PR #1 offen, Codex nach Runde 5 ohne Befund |

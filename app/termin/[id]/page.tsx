@@ -18,7 +18,7 @@ import { Settlement } from "../../../components/Settlement";
 import { ShareButton } from "../../../components/ShareButton";
 import { Shell } from "../../../components/Shell";
 import { formatLong, formatShort } from "../../../lib/dates";
-import type { EventItem, Expense, Group } from "../../../lib/model";
+import type { EventItem, Expense, Group, Person } from "../../../lib/model";
 import { formatEuro } from "../../../lib/money";
 import { openQuantity, shareState } from "../../../lib/split";
 import { loadActivity } from "../../../lib/store";
@@ -222,6 +222,7 @@ function Coming({ g, event }: { g: Group; event: EventItem }) {
             </ActionForm>
           </div>
         ))}
+      {g.me.isAdmin ? <AnswerForOthers g={g} event={event} waiting={a.waiting.filter((p) => p.familyId !== g.me.familyId)} /> : null}
       <details>
         <summary>Gast mitbringen</summary>
         <ActionForm action={addGuestAction} className="inline" resetOnOk>
@@ -231,6 +232,40 @@ function Coming({ g, event }: { g: Group; event: EventItem }) {
         </ActionForm>
       </details>
     </section>
+  );
+}
+
+/** Nur für die Verwaltung: Zusagen eintragen, die woanders kamen, etwa in WhatsApp. */
+function AnswerForOthers({ g, event, waiting }: { g: Group; event: EventItem; waiting: Person[] }) {
+  if (waiting.length === 0) return null;
+  return (
+    <details>
+      <summary>Für andere antworten ({waiting.length})</summary>
+      <ActionForm action={respondAction}>
+        <input type="hidden" name="id" value={event.id} />
+        {waiting.map((p) => (
+          <input key={p.id} type="hidden" name="person" value={p.id} />
+        ))}
+        <button name="status" value="ja">
+          Alle {waiting.length} sind dabei
+        </button>
+      </ActionForm>
+      {waiting.map((p) => (
+        <div key={p.id} className="line">
+          <span>{personLabel(g, p)}</span>
+          <ActionForm action={respondAction} className="segmented">
+            <input type="hidden" name="id" value={event.id} />
+            <input type="hidden" name="person" value={p.id} />
+            <button name="status" value="ja" aria-label={`${personLabel(g, p)} ist dabei`}>
+              Dabei
+            </button>
+            <button name="status" value="nein" aria-label={`${personLabel(g, p)} kann nicht`}>
+              Nein
+            </button>
+          </ActionForm>
+        </div>
+      ))}
+    </details>
   );
 }
 

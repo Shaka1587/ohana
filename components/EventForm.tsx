@@ -77,6 +77,7 @@ export function EventForm({ event, options = [], chosen = [], families, persons,
             ["alle", "Alle"],
             ["maenner", "Männer"],
             ["frauen", "Frauen"],
+            ["erwachsene", "Erwachsene"],
             ["auswahl", "Eigene Auswahl"],
           ] as const
         ).map(([value, label]) => (

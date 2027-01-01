@@ -1,9 +1,9 @@
 /** Auswertungen für die Seiten: wer ist gemeint, wer kommt, was ist offen. Ohne React. */
-import type { EventItem, Group, Guest, Person } from "./model";
+import type { EventItem, Expense, Group, Guest, Kind, Person } from "./model";
 import { formatShort } from "./dates";
 import { openQuantity } from "./split";
 
-export const AUDIENCE_LABEL = { alle: "Alle", maenner: "Nur Männer", frauen: "Nur Frauen", auswahl: "Eigene Auswahl" } as const;
+export const AUDIENCE_LABEL = { alle: "Alle", maenner: "Nur Männer", frauen: "Nur Frauen", erwachsene: "Nur Erwachsene", auswahl: "Eigene Auswahl" } as const;
 export const KIND_LABEL = { mann: "Mann", frau: "Frau", kind: "Kind" } as const;
 
 export function isInvited(g: Pick<Group, "eventPeople">, event: EventItem, person: Person): boolean {
@@ -15,6 +15,8 @@ export function isInvited(g: Pick<Group, "eventPeople">, event: EventItem, perso
       return person.kind === "mann";
     case "frauen":
       return person.kind === "frau";
+    case "erwachsene":
+      return person.kind !== "kind";
     case "auswahl":
       return g.eventPeople.some((x) => x.eventId === event.id && x.personId === person.id);
   }
@@ -115,6 +117,42 @@ export function familyName(g: Pick<Group, "families">, id: string): string {
 export function personLabel(g: Pick<Group, "families" | "persons">, person: Person): string {
   const twin = g.persons.some((p) => p.id !== person.id && !p.removed && p.name === person.name);
   return twin ? `${person.name} (${familyName(g, person.familyId)})` : person.name;
+}
+
+export type Candidate = { id: string; familyId: string; name: string; label: string; kind: Kind | "gast" };
+export type ExpenseChoices = {
+  /** Teilnehmende: stehen direkt im Formular. */
+  shown: Candidate[];
+  /** Eingeladen, aber ohne Zusage: eingeklappt, falls doch jemand dabei war. */
+  more: Candidate[];
+  chosenPeople: string[];
+  chosenFamilies: string[];
+};
+
+/**
+ * Wer bei einer Ausgabe zur Wahl steht. Neue Ausgabe: alle Teilnehmenden, alle angehakt; hat noch niemand zugesagt, alle Eingeladenen.
+ * Beim Ändern gilt die gespeicherte Auswahl. Wer darin steckt, bleibt sichtbar, auch nach Absage oder als entfernter Gast:
+ * Abwählen ist immer eine bewusste Entscheidung.
+ */
+export function expenseChoices(g: Group, event: EventItem, expense?: Expense): ExpenseChoices {
+  const a = attendance(g, event);
+  const saved = new Set(expense?.participants);
+  const person = (p: Person): Candidate => ({ id: p.id, familyId: p.familyId, name: p.name, label: personLabel(g, p), kind: p.kind });
+  const everyone: Candidate[] = [
+    ...g.persons.filter((p) => saved.has(p.id) || isInvited(g, event, p)).map(person),
+    ...g.guests
+      .filter((x) => x.eventId === event.id && (!x.deletedAt || saved.has(x.id)))
+      .map((x) => ({ id: x.id, familyId: x.familyId, name: x.name, label: `${x.name} (Gast)`, kind: "gast" as const })),
+  ];
+  const coming = new Set([...a.coming, ...a.guests].map((x) => x.id));
+  if (coming.size === 0) for (const p of a.waiting) coming.add(p.id);
+  const families = new Set(g.shares.filter((s) => s.expenseId === expense?.id).map((s) => s.familyId));
+  return {
+    shown: everyone.filter((c) => coming.has(c.id) || saved.has(c.id)),
+    more: everyone.filter((c) => !coming.has(c.id) && !saved.has(c.id)),
+    chosenPeople: expense?.mode === "person" ? [...saved] : [...coming],
+    chosenFamilies: expense?.mode === "familie" ? [...families] : [...new Set(everyone.filter((c) => coming.has(c.id)).map((c) => c.familyId))],
+  };
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

@@ -58,7 +58,7 @@ export type EventInput = {
 };
 
 export function readEvent(form: FormData): EventInput {
-  const audience = choice(form, "audience", ["alle", "maenner", "frauen", "auswahl"] as const);
+  const audience = choice(form, "audience", ["alle", "maenner", "frauen", "erwachsene", "auswahl"] as const);
   const people = audience === "auswahl" ? ids(form, "people") : [];
   if (audience === "auswahl" && people.length === 0) throw new InputError("Bitte wähl mindestens eine Person aus.");
   let link = text(form, "link", 500);
