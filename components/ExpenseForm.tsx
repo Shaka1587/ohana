@@ -12,6 +12,8 @@ type Props = {
   eventId: string;
   expense?: Expense;
   families: Family[];
+  /** Dieselben Familien mit Vornamen statt Familienname. */
+  named: Family[];
   choices: ExpenseChoices;
   items: ReceiptItem[];
   myFamily: string;
@@ -44,7 +46,7 @@ export function ExpenseForm(p: Props) {
       <label>
         Wer hat bezahlt?
         <select name="payer" defaultValue={x?.payerFamily ?? p.myFamily}>
-          {p.families.map((f) => (
+          {p.named.map((f) => (
             <option key={f.id} value={f.id}>
               {f.name}
             </option>
@@ -99,7 +101,7 @@ export function ExpenseForm(p: Props) {
         </label>
       )}
 
-      {mode === "familie" ? <FamilyPicker families={p.families} choices={p.choices} /> : null}
+      {mode === "familie" ? <FamilyPicker families={p.named} choices={p.choices} /> : null}
       {mode === "person" ? <PersonPicker families={p.families} choices={p.choices} /> : null}
       <button className="primary" disabled={busy}>
         {receipt ? "Speichern und ankreuzen" : x ? "Speichern" : "Ausgabe eintragen"}
@@ -148,7 +150,7 @@ function FamilyPicker({ families, choices }: { families: Family[]; choices: Expe
   return (
     <div>
       <fieldset className="choices">
-        <legend>Für welche Familien?</legend>
+        <legend>Für wen?</legend>
         {shown.map(chip)}
       </fieldset>
       {picks.allButton}

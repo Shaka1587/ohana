@@ -5,7 +5,7 @@ import { Shell } from "../../../../../../components/Shell";
 import { Stepper } from "../../../../../../components/Stepper";
 import { formatEuro } from "../../../../../../lib/money";
 import { receiptItems, receiptSummary } from "../../../../../../lib/receipt";
-import { eaters, familyName, mayManage } from "../../../../../../lib/view";
+import { eaters, familyPeople, mayManage } from "../../../../../../lib/view";
 import { getEvent } from "../../../event";
 
 type Props = { params: Promise<{ id: string; ausgabe: string }>; searchParams: Promise<{ fuer?: string | string[] }> };
@@ -22,7 +22,7 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
   const people = eaters(g, event, expense);
   const family = (manage && people.find((x) => x.family.id === fuer)?.family.id) || g.me.familyId;
   const own = family === g.me.familyId;
-  const label = (id: string) => people.find((x) => x.family.id === id)?.label ?? familyName(g, id);
+  const label = (id: string) => people.find((x) => x.family.id === id)?.label ?? familyPeople(g, event, id);
   const items = receiptItems(g, expense.id);
   const s = receiptSummary(g, expense);
   const due = g.shares.filter((x) => x.expenseId === expense.id && x.familyId === family).reduce((n, x) => n + x.cents, 0);
@@ -74,7 +74,7 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
       <section className="card saldo sticky">
         <span>
           {own ? "Euer Anteil" : `Anteil ${label(family)}`}
-          <small>{s.openPieces > 0 ? `Noch offen: ${formatEuro(s.openCents)}, trägt bis dahin ${familyName(g, expense.payerFamily)}` : "Alles angekreuzt ✓"}</small>
+          <small>{s.openPieces > 0 ? `Noch offen: ${formatEuro(s.openCents)}, trägt bis dahin ${label(expense.payerFamily)}` : "Alles angekreuzt ✓"}</small>
         </span>
         <strong>{formatEuro(due)}</strong>
       </section>

@@ -39,6 +39,8 @@ export function whole(form: FormData, name: string, min: number, max: number, la
   return n;
 }
 
+export const MAX_OPTIONS = 10;
+
 export type When =
   | { kind: "fest"; day: string; time: string | null }
   | { kind: "abstimmung"; options: { day: string; time: string | null }[] }
@@ -94,7 +96,7 @@ function readWhen(form: FormData): When {
   const times = form.getAll("optionTime");
   const options = form.getAll("optionDay").flatMap((day, i) => (isDay(day) ? [{ day, time: time(times[i]) }] : []));
   const unique = options.filter((o, i) => options.findIndex((x) => x.day === o.day && x.time === o.time) === i);
-  if (unique.length < 2 || unique.length > 5) throw new InputError("Bitte gib 2 bis 5 verschiedene Terminvorschläge an.");
+  if (unique.length < 2 || unique.length > MAX_OPTIONS) throw new InputError(`Bitte wähl 2 bis ${MAX_OPTIONS} verschiedene Terminvorschläge.`);
   return { kind, options: unique };
 }
 

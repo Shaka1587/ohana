@@ -4,6 +4,7 @@ import { useState } from "react";
 import { saveEventAction } from "../app/actions";
 import type { Audience, DateOption, EventItem, Family, Person } from "../lib/model";
 import { ActionForm } from "./ActionForm";
+import { PollDays } from "./PollDays";
 
 type Props = { event?: EventItem; options?: DateOption[]; chosen?: string[]; families: Family[]; persons: Person[]; today: string };
 type When = "fest" | "abstimmung" | "offen";
@@ -11,7 +12,6 @@ type When = "fest" | "abstimmung" | "offen";
 export function EventForm({ event, options = [], chosen = [], families, persons, today }: Props) {
   const [when, setWhen] = useState<When>(event ? (event.day ? "fest" : options.length ? "abstimmung" : "offen") : "fest");
   const [audience, setAudience] = useState<Audience>(event?.audience ?? "alle");
-  const [rows, setRows] = useState(Math.max(2, options.length));
 
   return (
     <ActionForm action={saveEventAction} className="stack">
@@ -48,27 +48,7 @@ export function EventForm({ event, options = [], chosen = [], families, persons,
           </label>
         </div>
       ) : null}
-      {when === "abstimmung" ? (
-        <div className="stack">
-          {Array.from({ length: rows }, (_, i) => (
-            <div className="row" key={i}>
-              <label>
-                Vorschlag {i + 1}
-                <input type="date" name="optionDay" defaultValue={options[i]?.day ?? ""} />
-              </label>
-              <label>
-                Uhrzeit
-                <input type="time" name="optionTime" defaultValue={options[i]?.time ?? ""} />
-              </label>
-            </div>
-          ))}
-          {rows < 5 ? (
-            <button type="button" className="quiet" onClick={() => setRows(rows + 1)}>
-              + Vorschlag
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {when === "abstimmung" ? <PollDays options={options} today={today} /> : null}
 
       <fieldset className="choices">
         <legend>Für wen?</legend>

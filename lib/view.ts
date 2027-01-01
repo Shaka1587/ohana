@@ -121,6 +121,18 @@ export function personLabel(g: Pick<Group, "families" | "persons">, person: Pers
   return twin ? `${person.name} (${familyName(g, person.familyId)})` : person.name;
 }
 
+/**
+ * Wer hinter einer Familie steckt, mit Vornamen: „Pit & Pia“, beim Herrenabend nur „Pit“.
+ * Es zählen die eingeladenen Erwachsenen; ist keiner eingeladen, alle Erwachsenen der Familie.
+ */
+export function familyPeople(g: Group, event: EventItem, familyId: string): string {
+  const adults = g.persons.filter((p) => p.familyId === familyId && p.kind !== "kind" && !p.removed);
+  const here = adults.filter((p) => isInvited(g, event, p));
+  const people = here.length ? here : adults;
+  if (people.length === 0) return familyName(g, familyId);
+  return people.length === 1 ? personLabel(g, people[0]) : people.map((p) => p.name).join(" & ");
+}
+
 export type Candidate = { id: string; familyId: string; name: string; label: string; kind: Kind | "gast" };
 export type ExpenseChoices = {
   /** Teilnehmende: stehen direkt im Formular. */
@@ -164,7 +176,7 @@ export function mayManage(g: Pick<Group, "me">, expense: Expense): boolean {
 
 /**
  * Für wen auf einer Rechnung angekreuzt werden kann: Familien mit Zusage, mit Kreuzen und die eigene; ohne Zusagen alle Eingeladenen.
- * Kommt aus einer Familie nur eine Person (Herrenabend), steht ihr Name da statt der Familie.
+ * Kommt aus einer Familie nur eine Person, steht nur ihr Name da.
  */
 export function eaters(g: Group, event: EventItem, expense: Expense): { family: Family; label: string }[] {
   const a = attendance(g, event);
@@ -180,7 +192,7 @@ export function eaters(g: Group, event: EventItem, expense: Expense): { family: 
     .filter((f) => ids.has(f.id))
     .map((family) => {
       const members = here.filter((x) => x.familyId === family.id);
-      return { family, label: members.length === 1 ? members[0].name : family.name };
+      return { family, label: members.length === 1 ? members[0].name : familyPeople(g, event, family.id) };
     });
 }
 

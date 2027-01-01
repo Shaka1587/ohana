@@ -30,7 +30,7 @@ import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
 import { balances, lastSettlement, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { loadActivity, loadGroup } from "../lib/store";
-import { agenda, attendance, expenseChoices, openItems, shareText } from "../lib/view";
+import { agenda, attendance, expenseChoices, familyPeople, openItems, shareText } from "../lib/view";
 
 let db: Db;
 let owner: PGlite;
@@ -256,11 +256,15 @@ describe("Events", () => {
     expect([a.coming.length, a.declined.map((p) => p.name)]).toEqual([4, ["Pit"]]);
   });
 
-  it("Abstimmung: 2 bis 5 Vorschläge, festlegen nur wer angelegt hat, Stimmen werden zu Antworten", async () => {
+  it("Abstimmung: 2 bis 10 Vorschläge, festlegen nur wer angelegt hat, Stimmen werden zu Antworten", async () => {
     const poll = { when: "abstimmung", optionDay: ["2027-03-06", "2027-03-13", ""], optionTime: ["18:00", "", ""] };
-    await expect(newEvent("pit", { ...poll, optionDay: ["2027-03-06"] })).rejects.toThrow("2 bis 5");
+    await expect(newEvent("pit", { ...poll, optionDay: ["2027-03-06"] })).rejects.toThrow("2 bis 10");
+    const days = (n: number) => Array.from({ length: n }, (_, i) => `2027-03-${10 + i}`);
+    await expect(newEvent("pit", { ...poll, optionDay: days(11) })).rejects.toThrow("2 bis 10");
+    const many = await newEvent("pit", { ...poll, optionDay: days(10) });
+    expect((await group(db, "test-pit")).options.filter((o) => o.eventId === many)).toHaveLength(10);
     const id = await newEvent("pit", poll);
-    const option = (await group(db, "test-pit")).options[0];
+    const option = (await group(db, "test-pit")).options.find((o) => o.eventId === id)!;
     expect(option).toMatchObject({ day: "2027-03-06", time: "18:00" });
     await as("kai", A.voteAction, { id: option.id, vote: "ja" });
     await as("dora", A.voteAction, { id: option.id, vote: "nein" });
@@ -269,8 +273,9 @@ describe("Events", () => {
     await expect(as("kai", A.saveEventAction, { ...EVENT, id })).rejects.toThrow("legt fest");
     await as("pit", A.fixDateAction, { id: option.id });
     const g = await group(db, "test-pit");
-    expect(g.events[0]).toMatchObject({ day: "2027-03-06", time: "18:00" });
-    expect(attendance(g, g.events[0])).toMatchObject({ coming: [{ name: "Kai" }], declined: [{ name: "Dora" }] });
+    const event = g.events.find((e) => e.id === id)!;
+    expect(event).toMatchObject({ day: "2027-03-06", time: "18:00" });
+    expect(attendance(g, event)).toMatchObject({ coming: [{ name: "Kai" }], declined: [{ name: "Dora" }] });
   });
 
   it("Aufgaben: nie mehr übernehmen als gebraucht", async () => {
@@ -537,5 +542,18 @@ describe("Wer bei einer Ausgabe zur Wahl steht", () => {
   it("„Nur Erwachsene“ lädt alle außer Kindern ein", async () => {
     const id = await newEvent("wim", { audience: "erwachsene" });
     expect((await choices(id)).shown).toEqual(["Dirk", "Dora", "Kai", "Kira", "Pia", "Pit", "Wanda", "Wim"]);
+  });
+
+  it("statt der Familie stehen die Vornamen der eingeladenen Erwachsenen da", async () => {
+    await newEvent();
+    await newEvent("wim", { audience: "maenner" });
+    await newEvent("wim", { audience: "auswahl", people: P.pelle });
+    await owner.query("update persons set name = 'Wanda' where id = $1", [P.pia]);
+    const g = await group(db, "test-wim");
+    const names = (audience: string, family: string) => familyPeople(g, g.events.find((e) => e.audience === audience)!, family);
+    expect([names("alle", F.palme), names("maenner", F.palme), names("auswahl", F.palme)]).toEqual(["Pit & Wanda", "Pit", "Pit & Wanda"]);
+    await newEvent("wim", { audience: "frauen" });
+    const h = await group(db, "test-wim");
+    expect(familyPeople(h, h.events.find((e) => e.audience === "frauen")!, F.palme)).toBe("Wanda (Palme)");
   });
 });

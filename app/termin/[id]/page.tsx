@@ -24,7 +24,7 @@ import { formatEuro } from "../../../lib/money";
 import { receiptSummary } from "../../../lib/receipt";
 import { openQuantity, shareState } from "../../../lib/split";
 import { loadActivity } from "../../../lib/store";
-import { AUDIENCE_LABEL, attendance, comingLabel, familyName, invited, isInvited, isPolling, mayManage, optionsOf, personLabel, shareText, tasksOf } from "../../../lib/view";
+import { AUDIENCE_LABEL, attendance, comingLabel, familyPeople, invited, isInvited, isPolling, mayManage, optionsOf, personLabel, shareText, tasksOf } from "../../../lib/view";
 import { getEvent } from "./event";
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -129,9 +129,11 @@ function Poll({ g, event }: { g: Group; event: EventItem }) {
               <strong>{formatShort(o.day, o.time)}</strong>
               {best > 0 && o.yes * 100 + o.maybe === best ? <span className="badge ok">vorn</span> : null}
             </p>
-            <p className="hint">
-              {o.yes} ja · {o.maybe} vielleicht · {o.no} nein{yes ? ` (Ja: ${yes})` : ""}
-            </p>
+            {o.votes.length ? (
+              <p className="hint">
+                {o.yes} ja · {o.maybe} vielleicht · {o.no} nein{yes ? ` (Ja: ${yes})` : ""}
+              </p>
+            ) : null}
             {mayVote ? (
               <ActionForm action={voteAction} className="segmented">
                 <input type="hidden" name="id" value={o.id} />
@@ -142,15 +144,24 @@ function Poll({ g, event }: { g: Group; event: EventItem }) {
                 ))}
               </ActionForm>
             ) : null}
-            {mayFix ? (
-              <ActionForm action={fixDateAction} confirm={`${formatShort(o.day, o.time)} festlegen? Ja- und Nein-Stimmen werden zu Zu- und Absagen.`}>
-                <input type="hidden" name="id" value={o.id} />
-                <button className="quiet">Diesen Termin festlegen</button>
-              </ActionForm>
-            ) : null}
           </div>
         );
       })}
+      {mayFix ? (
+        <details>
+          <summary>Termin festlegen</summary>
+          <div className="choices">
+            {[...options]
+              .sort((x, y) => y.yes * 100 + y.maybe - (x.yes * 100 + x.maybe))
+              .map((o) => (
+                <ActionForm key={o.id} action={fixDateAction} confirm={`${formatShort(o.day, o.time)} festlegen? Ja- und Nein-Stimmen werden zu Zu- und Absagen.`}>
+                  <input type="hidden" name="id" value={o.id} />
+                  <button>{formatShort(o.day, o.time)}</button>
+                </ActionForm>
+              ))}
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -360,7 +371,7 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
         <span>
           <strong>{expense.title}</strong>
           <small>
-            {familyName(g, expense.payerFamily)} hat bezahlt
+            {familyPeople(g, event, expense.payerFamily)} hat bezahlt
             {expense.mode === "menge" ? ` · ${expense.qty} × ${formatEuro(expense.unit!)}` : { person: " · pro Person", familie: " · pro Familie", rechnung: " · nach Rechnung" }[expense.mode]}
           </small>
         </span>
@@ -387,7 +398,7 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
           return (
             <li key={s.id}>
               <span>
-                {familyName(g, s.familyId)}
+                {familyPeople(g, event, s.familyId)}
                 {s.qty ? ` (${s.qty})` : ""}: {formatEuro(s.cents)}
               </span>
               {payer ? (
@@ -400,7 +411,7 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
                     value={s.paid ? "nein" : "ja"}
                     className={s.paid ? "tick on" : "tick"}
                     aria-pressed={s.paid}
-                    aria-label={`${familyName(g, s.familyId)} hat bezahlt`}
+                    aria-label={`${familyPeople(g, event, s.familyId)} hat bezahlt`}
                   >
                     {s.paid ? "✓ Bezahlt" : "Bezahlt?"}
                   </button>
@@ -414,10 +425,10 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
           );
         })}
       </ul>
-      {free > 0 ? <p className="open">{free} × noch frei, trägt bis dahin {familyName(g, expense.payerFamily)}.</p> : null}
+      {free > 0 ? <p className="open">{free} × noch frei, trägt bis dahin {familyPeople(g, event, expense.payerFamily)}.</p> : null}
       {receipt?.openPieces ? (
         <p className="open">
-          {formatEuro(receipt.openCents)} noch nicht angekreuzt, trägt bis dahin {familyName(g, expense.payerFamily)}.
+          {formatEuro(receipt.openCents)} noch nicht angekreuzt, trägt bis dahin {familyPeople(g, event, expense.payerFamily)}.
         </p>
       ) : null}
       {dropped.length ? (
