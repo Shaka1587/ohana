@@ -333,7 +333,7 @@ export async function saveReceiptAction(form: FormData): Promise<ActionResult> {
         text: "select save_receipt($1, $2, $3, $4, $5, $6, $7::uuid[], $8::text[], $9::int[], $10::bigint[], $11::int[])",
         params: [
           !existing, expenseId, event.id, x.title, x.payer, x.amount,
-          x.items.map((i) => i.id), x.items.map((i) => i.title), x.items.map((i) => i.qty), x.items.map((i) => i.cents), x.items.map((i) => i.parts),
+          x.items.map((i) => i.id), x.items.map((i) => i.title), x.items.map((i) => i.qty), x.items.map((i) => i.cents), x.items.map((i) => i.units),
         ],
       },
       note(event.id, `${existing ? "hat die Rechnung geändert" : "hat eine Rechnung eingetragen"}: ${x.title}, ${formatEuro(x.amount)}, bezahlt von ${familyName(g, x.payer)}`),
@@ -348,25 +348,25 @@ export async function claimItemAction(form: FormData): Promise<ActionResult> {
     const expense = item && g.expenses.find((e) => e.id === item.expenseId && !e.deletedAt);
     if (!item || !expense) throw new Error("OHANA:WEG");
     const family = id(form, "family");
-    const n = whole(form, "n", 0, 9999, "Anzahl");
-    const parts = whole(form, "parts", 1, 20, "Teile");
+    const n = whole(form, "n", 0, 999, "Anzahl");
+    const units = whole(form, "units", 1, 999, "Teile");
     await exec([
-      { text: "select claim_item($1, $2, $3, $4)", params: [item.id, family, n, parts] },
-      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${amountLabel(n, parts)} × ${item.title}`),
+      { text: "select claim_item($1, $2, $3, $4)", params: [item.id, family, n, units] },
+      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${amountLabel(n, { qty: item.qty, units })} × ${item.title}`),
     ]);
   });
 }
 
-/** Ein Stück in Teile teilen (Platte durch 3). Wer wie viel hatte, ändert sich dadurch nicht. */
+/** Die ganze Zeile durch die Zahl der Leute teilen. Wer wie viel hatte, ändert sich dadurch nicht. */
 export async function splitItemAction(form: FormData): Promise<ActionResult> {
   return run("teilen", async ({ g, exec }) => {
     const item = g.items.find((i) => i.id === id(form));
     const expense = item && g.expenses.find((e) => e.id === item.expenseId && !e.deletedAt);
     if (!item || !expense) throw new Error("OHANA:WEG");
-    const parts = whole(form, "parts", 1, 20, "Teile");
+    const units = whole(form, "units", 1, 999, "Teile");
     await exec([
-      { text: "select split_item($1, $2)", params: [item.id, parts] },
-      note(expense.eventId, parts === 1 ? `teilt nicht mehr: ${item.title}` : `teilt durch ${parts}: ${item.title}`),
+      { text: "select split_item($1, $2)", params: [item.id, units] },
+      note(expense.eventId, units === item.qty ? `teilt nicht mehr: ${item.title}` : `teilt durch ${units}: ${item.title}`),
     ]);
   });
 }

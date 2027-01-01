@@ -90,7 +90,7 @@ export function parseAnswer(answer: unknown): ReadReceipt {
   };
 }
 
-export type ItemView = { id: string; title: string; qty: number; cents: number; parts: number; free: number; by: { family: Family; qty: number }[] };
+export type ItemView = { id: string; title: string; qty: number; cents: number; units: number; free: number; by: { family: Family; qty: number }[] };
 
 export function receiptItems(g: Pick<Group, "items" | "itemClaims" | "families">, expenseId: string): ItemView[] {
   return g.items
@@ -100,13 +100,13 @@ export function receiptItems(g: Pick<Group, "items" | "itemClaims" | "families">
         const claim = g.itemClaims.find((c) => c.itemId === i.id && c.familyId === family.id);
         return claim ? [{ family, qty: claim.qty }] : [];
       });
-      return { id: i.id, title: i.title, qty: i.qty, cents: i.cents, parts: i.parts, by, free: i.qty * i.parts - by.reduce((n, x) => n + x.qty, 0) };
+      return { id: i.id, title: i.title, qty: i.qty, cents: i.cents, units: i.units, by, free: i.units - by.reduce((n, x) => n + x.qty, 0) };
     });
 }
 
-/** Menge in Worten: „3“ Stück oder „1/3“ bei Geteiltem, ganze Stücke wieder als Zahl. */
-export function amountLabel(n: number, parts: number): string {
-  return n % parts === 0 ? String(n / parts) : `${n}/${parts}`;
+/** „3“ Stück oder „1/6“ der ganzen Zeile, wenn sie geteilt ist. */
+export function amountLabel(n: number, item: { qty: number; units: number }): string {
+  return n === 0 || item.units === item.qty ? String(n) : `${n}/${item.units}`;
 }
 
 export type ReceiptSummary = { sum: number; extra: number; openPieces: number; openCents: number };

@@ -9,7 +9,7 @@ import { amountLabel, receiptItems, receiptSummary, type ItemView } from "../../
 import { eaters, familyPeople, mayManage } from "../../../../../../lib/view";
 import { getEvent } from "../../../event";
 
-const SPLITS = [1, 2, 3, 4, 5, 6, 8, 10, 12];
+const SPLITS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 type Props = { params: Promise<{ id: string; ausgabe: string }>; searchParams: Promise<{ fuer?: string | string[] }> };
 
@@ -56,8 +56,8 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
                 {i.title}
                 <small>
                   {formatEuro(i.cents)}
-                  {i.by.length ? ` · ${i.by.map((x) => (i.qty * i.parts > 1 ? `${amountLabel(x.qty, i.parts)} ${label(x.family.id)}` : label(x.family.id))).join(", ")}` : ""}
-                  {i.free > 0 ? ` · ${i.qty * i.parts > 1 ? `${amountLabel(i.free, i.parts)} offen` : "offen"}` : ""}
+                  {i.by.length ? ` · ${i.by.map((x) => (i.units > 1 ? `${amountLabel(x.qty, i)} ${label(x.family.id)}` : label(x.family.id))).join(", ")}` : ""}
+                  {i.free > 0 ? ` · ${i.units > 1 ? `${amountLabel(i.free, i)} offen` : "offen"}` : ""}
                 </small>
                 <SplitItem item={i} />
               </span>
@@ -67,11 +67,11 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
                 value={mine}
                 free={i.free}
                 label={i.title}
-                shown={amountLabel(mine, i.parts)}
-                single={i.qty * i.parts === 1 ? (own ? ["Hatten wir", "✓ Wir"] : ["Ankreuzen", "✓ Dabei"]) : undefined}
+                shown={amountLabel(mine, i)}
+                single={i.units === 1 ? (own ? ["Hatten wir", "✓ Wir"] : ["Ankreuzen", "✓ Dabei"]) : undefined}
               >
                 <input type="hidden" name="family" value={family} />
-                <input type="hidden" name="parts" value={i.parts} />
+                <input type="hidden" name="units" value={i.units} />
               </Stepper>
             </div>
           );
@@ -98,16 +98,21 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
   );
 }
 
-/** Platte oder Flasche in gleiche Teile teilen. Bei den meisten Posten unnötig, deshalb eingeklappt. */
+/** Flaschen und Platten durch die Zahl der Leute teilen, immer die ganze Zeile. Meist unnötig, deshalb eingeklappt. */
 function SplitItem({ item }: { item: ItemView }) {
+  const split = item.units !== item.qty;
   return (
     <details className="split">
-      <summary>{item.parts > 1 ? `geteilt durch ${item.parts}, je ${formatEuro(Math.round(item.cents / (item.qty * item.parts)))}` : "teilen"}</summary>
+      <summary>{split ? `durch ${item.units} geteilt, je ${formatEuro(Math.round(item.cents / item.units))}` : "teilen"}</summary>
+      <p className="hint">{item.qty > 1 ? `Wie viele Leute teilen sich alle ${item.qty}?` : "Wie viele Leute teilen sich das?"}</p>
       <ActionForm action={splitItemAction} className="split-by">
         <input type="hidden" name="id" value={item.id} />
+        <button name="units" value={item.qty} aria-pressed={!split} aria-label={`${item.title} nicht teilen`}>
+          gar nicht
+        </button>
         {SPLITS.map((n) => (
-          <button key={n} name="parts" value={n} aria-pressed={item.parts === n} aria-label={n === 1 ? `${item.title} nicht teilen` : `${item.title} durch ${n} teilen`}>
-            {n === 1 ? "gar nicht" : n}
+          <button key={n} name="units" value={n} aria-pressed={split && item.units === n} aria-label={`${item.title} durch ${n} teilen`}>
+            {n}
           </button>
         ))}
       </ActionForm>

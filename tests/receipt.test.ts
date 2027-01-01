@@ -22,7 +22,7 @@ vi.mock("../lib/db", async (original) => ({ ...(await original<typeof import("..
 import * as A from "../app/actions";
 import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
-import { partsFromTitle } from "../lib/forms";
+import { unitsFor } from "../lib/forms";
 import { MAX_PHOTO_BYTES, amountLabel, ReadError, parseAnswer, photoType, readPhoto, receiptItems, receiptSummary } from "../lib/receipt";
 import { balances, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { eaters, eventCosts, openItems } from "../lib/view";
@@ -59,9 +59,9 @@ async function newReceipt(lines: Line[], amount: string, values: Values = {}) {
   return { event, id };
 }
 const item = async (title: string) => (await now()).items.find((i) => i.title === title)!.id;
-const claim = async (user: string, title: string, family: string, n: number, parts?: number) => {
+const claim = async (user: string, title: string, family: string, n: number, units?: number) => {
   const i = (await now()).items.find((x) => x.title === title)!;
-  return as(user, A.claimItemAction, { id: i.id, family, n: String(n), parts: String(parts ?? i.parts) });
+  return as(user, A.claimItemAction, { id: i.id, family, n: String(n), units: String(units ?? i.units) });
 };
 const due = async (id: string) => {
   const sum: Record<string, number> = {};
@@ -149,7 +149,7 @@ describe("Referenzwerte Rechnung", () => {
 });
 
 describe("Teilen", () => {
-  const split = async (user: string, title: string, parts: number) => as(user, A.splitItemAction, { id: await item(title), parts: String(parts) });
+  const split = async (user: string, title: string, units: number) => as(user, A.splitItemAction, { id: await item(title), units: String(units) });
 
   it("R11: Flasche durch 4, Platte für 3 von selbst in drei Teilen", async () => {
     const { id } = await newReceipt([[1, "Wein", "30"], [1, "Platte für 3", "90"]], "132");
@@ -166,21 +166,40 @@ describe("Teilen", () => {
     expect(receiptSummary(g, g.expenses.at(-1)!)).toMatchObject({ openPieces: 0, openCents: 0 });
   });
 
+  it("R12: mehrere Flaschen werden zusammen durch die Zahl der Leute geteilt", async () => {
+    const { id } = await newReceipt([[3, "Wein", "90"]], "90");
+    await split("kai", "Wein", 6);
+    expect(receiptItems(await now(), id)[0]).toMatchObject({ qty: 3, units: 6, free: 6 });
+    await claim("wim", "Wein", F.welle, 2);
+    await claim("kai", "Wein", F.koralle, 3);
+    await expect(claim("dirk", "Wein", F.duene, 2)).rejects.toThrow(ERROR_TEXT.NICHT_GENUG);
+    await claim("pit", "Wein", F.palme, 1);
+    expect(await due(id)).toEqual({ [F.welle]: 3000, [F.koralle]: 4500, [F.palme]: 1500 });
+  });
+
   it("nachträglich teilen rechnet Kreuze um und ändert keinen Betrag, auch keinen bezahlten", async () => {
     const { id } = await newReceipt([[2, "Wein", "60"]], "60");
     await claim("wim", "Wein", F.welle, 1);
     const welle = (await now()).shares.find((s) => s.expenseId === id && s.familyId === F.welle)!.id;
     await as("pit", A.markShareAction, { id: welle, paid: "ja" });
-    await split("dora", "Wein", 3);
+    await split("dora", "Wein", 6);
     expect(await due(id)).toEqual({ [F.welle]: 3000 });
-    expect(receiptItems(await now(), id)[0]).toMatchObject({ parts: 3, free: 3, by: [{ qty: 3 }] });
+    expect(receiptItems(await now(), id)[0]).toMatchObject({ units: 6, free: 3, by: [{ qty: 3 }] });
     await claim("kai", "Wein", F.koralle, 1);
     expect(await due(id)).toEqual({ [F.welle]: 3000, [F.koralle]: 1000 });
-    // 1/3 lässt sich nicht in Viertel umrechnen, wohl aber in Sechstel.
+    // 1/6 lässt sich nicht in Viertel umrechnen, wohl aber in Zwölftel.
     await expect(split("dora", "Wein", 4)).rejects.toThrow(ERROR_TEXT.TEILUNG);
-    await split("dora", "Wein", 6);
+    await split("dora", "Wein", 12);
     expect(receiptItems(await now(), id)[0].by.map((x) => x.qty)).toEqual([6, 2]);
-    await expect(split("dora", "Wein", 21)).rejects.toThrow("1 bis 20");
+    await expect(split("dora", "Wein", 51)).rejects.toThrow(ERROR_TEXT.SUMME);
+  });
+
+  it("Teilung aufheben geht, solange die Kreuze ganze Stück ergeben", async () => {
+    const { id } = await newReceipt([[3, "Wein", "90"]], "90");
+    await split("kai", "Wein", 6);
+    await claim("kai", "Wein", F.koralle, 2);
+    await split("kai", "Wein", 3);
+    expect(receiptItems(await now(), id)[0]).toMatchObject({ qty: 3, units: 3, by: [{ qty: 1 }] });
   });
 
   it("wer noch eine alte Teilung sieht, kreuzt nichts Falsches an", async () => {
@@ -196,13 +215,19 @@ describe("Teilen", () => {
     await split("kai", "Wein", 4);
     await claim("kai", "Wein", F.koralle, 3);
     await as("pit", A.saveReceiptAction, { id, eventId: event, title: "x", payer: F.palme, amount: "40", ...columns([[1, "Rotwein für 2", "40", await item("Wein")]]) });
-    expect((await now()).items[0]).toMatchObject({ title: "Rotwein für 2", parts: 4 });
+    expect((await now()).items[0]).toMatchObject({ title: "Rotwein für 2", units: 4 });
     expect(await due(id)).toEqual({ [F.koralle]: 3000 });
+    // Ungeteilt folgt sie der neuen Stückzahl.
+    const beer = await newReceipt([[2, "Bier", "8"]], "8");
+    await as("pit", A.saveReceiptAction, { id: beer.id, eventId: beer.event, title: "x", payer: F.palme, amount: "12", ...columns([[3, "Bier", "12", await item("Bier")]]) });
+    expect((await now()).items.find((i) => i.title === "Bier")).toMatchObject({ qty: 3, units: 3 });
   });
 
   it("erkennt „für 3“ im Namen, aber keine Preise oder Mengen", () => {
-    expect(["Fischplatte für 3", "Vorsp.platte f. 4 P.", "Platte für 2 Personen", "Menü für 25 €", "Wein für 1", "Bier 0,3", "Platte für 2,5"].map(partsFromTitle)).toEqual([3, 4, 2, 1, 1, 1, 1]);
-    expect([amountLabel(1, 3), amountLabel(3, 3), amountLabel(4, 3), amountLabel(0, 4), amountLabel(2, 1)]).toEqual(["1/3", "1", "4/3", "0", "2"]);
+    expect(["Fischplatte für 3", "Vorsp.platte f. 4 P.", "Platte für 2 Personen", "Menü für 25 €", "Wein für 1", "Bier 0,3", "Platte für 2,5"].map((t) => unitsFor(t, 1))).toEqual([3, 4, 2, 1, 1, 1, 1]);
+    expect([unitsFor("Grillplatte für 2", 2), unitsFor("Bier", 7), unitsFor("Menü für 20", 9)]).toEqual([4, 7, 9]);
+    const wine = { qty: 3, units: 6 };
+    expect([amountLabel(1, wine), amountLabel(6, wine), amountLabel(0, wine), amountLabel(2, { qty: 3, units: 3 })]).toEqual(["1/6", "6/6", "0", "2"]);
   });
 });
 

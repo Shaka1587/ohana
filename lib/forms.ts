@@ -143,10 +143,10 @@ export function readExpense(form: FormData, g: Pick<Group, "families" | "persons
   return { ...base, participants: people.map((p) => p.id), shares };
 }
 
-/** „Fischplatte für 3“ kommt gleich in drei Teilen. Gilt nur für neue Posten, ändern lässt es sich beim Ankreuzen. */
-export function partsFromTitle(title: string): number {
+/** „Fischplatte für 3“ kommt gleich in drei Teilen, zwei „Grillplatten für 2“ in vier. Gilt nur für neue Posten, ändern geht beim Ankreuzen. */
+export function unitsFor(title: string, qty: number): number {
   const n = Number(/(?:für|f\.)\s*(\d{1,2})(?![\d,.])(?!\s*(?:€|euro|cl|ml|l\b|g\b|kg))/i.exec(title)?.[1] ?? 1);
-  return n >= 2 && n <= 20 ? n : 1;
+  return n >= 2 && n * qty <= 50 ? n * qty : qty;
 }
 
 export type ReceiptInput = { title: string; payer: string; amount: number; items: Omit<ReceiptItem, "expenseId">[] };
@@ -167,7 +167,7 @@ export function readReceipt(form: FormData, g: Pick<Group, "families">): Receipt
     if (qty < 1) throw new InputError(`${where}: bitte eine Anzahl von 1 bis 999.`);
     const cents = parseEuro(prices[i]);
     if (cents === null) throw new InputError(`${where}: bitte den Preis angeben, zum Beispiel 12,50.`);
-    return [{ id: UUID.test(itemIds[i] ?? "") ? itemIds[i] : crypto.randomUUID(), title: name, qty, cents, parts: partsFromTitle(name) }];
+    return [{ id: UUID.test(itemIds[i] ?? "") ? itemIds[i] : crypto.randomUUID(), title: name, qty, cents, units: unitsFor(name, qty) }];
   });
   if (items.length === 0) throw new InputError("Bitte trag mindestens einen Posten ein.");
   if (items.length > MAX_ITEMS) throw new InputError(`Bitte höchstens ${MAX_ITEMS} Posten.`);
