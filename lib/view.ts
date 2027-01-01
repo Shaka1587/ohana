@@ -227,7 +227,7 @@ export function shareText(g: Group, event: EventItem, url: string): string {
 
 export type EventCosts = { total: number; own: number; inCashbox: boolean };
 
-/** Kosten eines Events; null ohne Ausgaben. inCashbox: Anteile stecken schon in der laufenden Abrechnung der Kasse. */
+/** Kosten eines Events und was die eigene Familie davon gerade trägt; null ohne Ausgaben. inCashbox: Anteile stecken schon in der laufenden Abrechnung der Kasse. */
 export function eventCosts(g: Group, event: EventItem): EventCosts | null {
   const expenses = new Map(g.expenses.filter((e) => e.eventId === event.id && !e.deletedAt).map((e) => [e.id, e]));
   if (expenses.size === 0) return null;
@@ -235,7 +235,12 @@ export function eventCosts(g: Group, event: EventItem): EventCosts | null {
   const cashbox = runningSettlement(g, null)?.settlement.id;
   return {
     total: [...expenses.values()].reduce((n, e) => n + e.amount, 0),
-    own: shares.filter((s) => s.familyId === g.me.familyId).reduce((n, s) => n + s.cents, 0),
+    // Was noch niemand genommen oder angekreuzt hat, trägt die zahlende Familie.
+    own: [...expenses.values()].reduce((n, e) => {
+      const parts = shares.filter((s) => s.expenseId === e.id && (e.payerFamily === g.me.familyId ? s.familyId !== g.me.familyId : s.familyId === g.me.familyId));
+      const cents = parts.reduce((sum, s) => sum + s.cents, 0);
+      return n + (e.payerFamily === g.me.familyId ? e.amount - cents : cents);
+    }, 0),
     inCashbox: shares.some((s) => s.settlementId !== null && s.settlementId === cashbox),
   };
 }

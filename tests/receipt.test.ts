@@ -25,7 +25,7 @@ import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
 import { MAX_PHOTO_BYTES, MODELS, ReadError, parseAnswer, photoType, readPhoto, receiptItems, receiptSummary } from "../lib/receipt";
 import { balances, openDebts, planPayments, runningSettlement } from "../lib/split";
-import { eaters, openItems } from "../lib/view";
+import { eaters, eventCosts, openItems } from "../lib/view";
 
 let db: Db;
 let owner: PGlite;
@@ -86,7 +86,14 @@ describe("Referenzwerte Rechnung", () => {
     let g = await now();
     expect(receiptSummary(g, g.expenses.at(-1)!)).toEqual({ sum: 10000, extra: 1000, openPieces: 5, openCents: 4180 });
     expect(openItems(g, g.events.find((e) => e.id === event)!)).toEqual(["Rechnung Gasthaus ankreuzen"]);
+    // Die zahlende Familie trägt schon jetzt, was noch offen ist; die anderen nur ihre Kreuze.
+    const own = async (user: string) => {
+      const x = await group(db, `test-${user}`);
+      return eventCosts(x, x.events.find((e) => e.id === event)!)!.own;
+    };
+    expect([await own("pit"), await own("wim"), await own("dirk")]).toEqual([4180, 3960, 0]);
     await claim("pia", "Bier", F.palme, 2);
+    expect(await own("pit")).toBe(4180);
     await claim("pia", "Schnitzel", F.palme, 1);
     await claim("pia", "Platte", F.palme, 2);
     expect(await due(id)).toEqual({ [F.welle]: 3960, [F.koralle]: 2860, [F.palme]: 4180 });
