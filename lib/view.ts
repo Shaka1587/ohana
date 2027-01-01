@@ -1,6 +1,7 @@
 /** Auswertungen für die Seiten: wer ist gemeint, wer kommt, was ist offen. Ohne React. */
-import type { EventItem, Expense, Group, Guest, Kind, Person } from "./model";
+import type { EventItem, Expense, Family, Group, Guest, Kind, Person } from "./model";
 import { formatShort } from "./dates";
+import { receiptSummary } from "./receipt";
 import { openQuantity } from "./split";
 
 export const AUDIENCE_LABEL = { alle: "Alle", maenner: "Nur Männer", frauen: "Nur Frauen", erwachsene: "Nur Erwachsene", auswahl: "Eigene Auswahl" } as const;
@@ -71,6 +72,7 @@ export function openItems(g: Group, event: EventItem): string[] {
     if (e.eventId !== event.id || e.deletedAt) continue;
     const open = openQuantity(e, g.shares);
     if (open > 0) items.push(`${open} × ${e.title}`);
+    if (e.mode === "rechnung" && receiptSummary(g, e).openPieces > 0) items.push(`Rechnung ${e.title} ankreuzen`);
   }
   return items;
 }
@@ -153,6 +155,33 @@ export function expenseChoices(g: Group, event: EventItem, expense?: Expense): E
     chosenPeople: expense?.mode === "person" ? [...saved] : [...coming],
     chosenFamilies: expense?.mode === "familie" ? [...families] : [...new Set(everyone.filter((c) => coming.has(c.id)).map((c) => c.familyId))],
   };
+}
+
+/** Wie may_manage in der Datenbank: wer eingetragen hat, die zahlende Familie, die Verwaltung. Nur für die Anzeige. */
+export function mayManage(g: Pick<Group, "me">, expense: Expense): boolean {
+  return expense.createdBy === g.me.id || expense.payerFamily === g.me.familyId || g.me.isAdmin;
+}
+
+/**
+ * Für wen auf einer Rechnung angekreuzt werden kann: Familien mit Zusage, mit Kreuzen und die eigene; ohne Zusagen alle Eingeladenen.
+ * Kommt aus einer Familie nur eine Person (Herrenabend), steht ihr Name da statt der Familie.
+ */
+export function eaters(g: Group, event: EventItem, expense: Expense): { family: Family; label: string }[] {
+  const a = attendance(g, event);
+  const here = a.coming.length + a.guests.length > 0 ? [...a.coming, ...a.guests] : a.waiting;
+  const items = new Set(g.items.filter((i) => i.expenseId === expense.id).map((i) => i.id));
+  const ids = new Set([
+    g.me.familyId,
+    expense.payerFamily,
+    ...here.map((x) => x.familyId),
+    ...g.itemClaims.filter((c) => items.has(c.itemId)).map((c) => c.familyId),
+  ]);
+  return g.families
+    .filter((f) => ids.has(f.id))
+    .map((family) => {
+      const members = here.filter((x) => x.familyId === family.id);
+      return { family, label: members.length === 1 ? members[0].name : family.name };
+    });
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

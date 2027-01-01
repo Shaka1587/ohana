@@ -17,12 +17,14 @@ import { ActivityList } from "../../../components/ActivityList";
 import { Settlement } from "../../../components/Settlement";
 import { ShareButton } from "../../../components/ShareButton";
 import { Shell } from "../../../components/Shell";
+import { Stepper } from "../../../components/Stepper";
 import { formatLong, formatShort } from "../../../lib/dates";
 import type { EventItem, Expense, Group, Person } from "../../../lib/model";
 import { formatEuro } from "../../../lib/money";
+import { receiptSummary } from "../../../lib/receipt";
 import { openQuantity, shareState } from "../../../lib/split";
 import { loadActivity } from "../../../lib/store";
-import { AUDIENCE_LABEL, attendance, comingLabel, familyName, invited, isInvited, isPolling, optionsOf, personLabel, shareText, tasksOf } from "../../../lib/view";
+import { AUDIENCE_LABEL, attendance, comingLabel, familyName, invited, isInvited, isPolling, mayManage, optionsOf, personLabel, shareText, tasksOf } from "../../../lib/view";
 import { getEvent } from "./event";
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -288,7 +290,7 @@ function Tasks({ g, event }: { g: Group; event: EventItem }) {
                 {free > 0 ? `${t.by.length ? " · " : ""}${t.qty > 1 ? `${free} offen` : "offen"}` : ""}
               </small>
             </span>
-            <Stepper action={claimTaskAction} id={t.id} value={mine} free={free} single={t.qty === 1} label={t.title} />
+            <Stepper action={claimTaskAction} id={t.id} value={mine} free={free} single={t.qty === 1 ? ["Ich", "✓ Ich"] : undefined} label={t.title} />
           </div>
         );
       })}
@@ -315,33 +317,6 @@ function Tasks({ g, event }: { g: Group; event: EventItem }) {
         </details>
       ) : null}
     </section>
-  );
-}
-
-/** Minus, Anzahl, Plus. Bei Einzelstücken ein einfacher Knopf. */
-function Stepper(p: { action: typeof claimTaskAction; id: string; value: number; free: number; single?: boolean; label: string }) {
-  if (p.single) {
-    if (p.value === 0 && p.free === 0) return null;
-    return (
-      <ActionForm action={p.action}>
-        <input type="hidden" name="id" value={p.id} />
-        <button name="n" value={p.value ? 0 : 1} className={p.value ? "tick on" : "tick"} aria-pressed={p.value > 0} aria-label={`${p.label} übernehmen`}>
-          {p.value ? "✓ Ich" : "Ich"}
-        </button>
-      </ActionForm>
-    );
-  }
-  return (
-    <ActionForm action={p.action} className="stepper">
-      <input type="hidden" name="id" value={p.id} />
-      <button name="n" value={p.value - 1} disabled={p.value === 0} aria-label={`${p.label}: eins weniger`}>
-        −
-      </button>
-      <output>{p.value}</output>
-      <button name="n" value={p.value + 1} disabled={p.free === 0} aria-label={`${p.label}: eins mehr`}>
-        +
-      </button>
-    </ActionForm>
   );
 }
 
@@ -372,9 +347,10 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
   const free = openQuantity(expense, g.shares);
   const isPayer = expense.payerFamily === g.me.familyId;
   const mayTick = isPayer || expense.createdBy === g.me.id;
-  const mayEdit = mayTick || g.me.isAdmin;
+  const mayEdit = mayManage(g, expense);
+  const receipt = expense.mode === "rechnung" ? receiptSummary(g, expense) : null;
   const debts = shares.filter((s) => s.familyId !== expense.payerFamily);
-  const done = free === 0 && debts.every((s) => shareState(s, g.transfers) === "bezahlt");
+  const done = free === 0 && !receipt?.openPieces && debts.every((s) => shareState(s, g.transfers) === "bezahlt");
   const declined = new Set(attendance(g, event).declined.map((p) => p.id));
   const dropped = g.persons.filter((p) => expense.participants.includes(p.id) && declined.has(p.id));
 
@@ -385,7 +361,7 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
           <strong>{expense.title}</strong>
           <small>
             {familyName(g, expense.payerFamily)} hat bezahlt
-            {expense.mode === "menge" ? ` · ${expense.qty} × ${formatEuro(expense.unit!)}` : expense.mode === "person" ? " · pro Person" : " · pro Familie"}
+            {expense.mode === "menge" ? ` · ${expense.qty} × ${formatEuro(expense.unit!)}` : { person: " · pro Person", familie: " · pro Familie", rechnung: " · nach Rechnung" }[expense.mode]}
           </small>
         </span>
         <strong>{formatEuro(expense.amount)}</strong>
@@ -398,6 +374,11 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
           </span>
           <Stepper action={setQuantityAction} id={expense.id} value={own} free={free} label={expense.title} />
         </div>
+      ) : null}
+      {receipt ? (
+        <Link className={receipt.openPieces ? "button primary" : "button"} href={`/termin/${event.id}/ausgabe/${expense.id}/rechnung`}>
+          {receipt.openPieces ? "Ankreuzen, was ihr hattet" : "Rechnung ansehen"}
+        </Link>
       ) : null}
       <ul className="lines">
         {shares.map((s) => {
@@ -434,6 +415,11 @@ function ExpenseItem({ g, event, expense }: { g: Group; event: EventItem; expens
         })}
       </ul>
       {free > 0 ? <p className="open">{free} × noch frei, trägt bis dahin {familyName(g, expense.payerFamily)}.</p> : null}
+      {receipt?.openPieces ? (
+        <p className="open">
+          {formatEuro(receipt.openCents)} noch nicht angekreuzt, trägt bis dahin {familyName(g, expense.payerFamily)}.
+        </p>
+      ) : null}
       {dropped.length ? (
         <p className="open">Inzwischen abgesagt: {dropped.map((p) => personLabel(g, p)).join(", ")}. Der Anteil bleibt, bis jemand die Ausgabe ändert.</p>
       ) : null}

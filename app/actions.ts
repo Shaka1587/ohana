@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { asUser, getAppDb, type Db, type Stmt } from "../lib/db";
 import { getAuth, getSessionUserId } from "../lib/auth/server";
@@ -9,10 +10,11 @@ import { accountCreator } from "../lib/auth/admin";
 import { LOGIN_PATH } from "../lib/auth/redirect";
 import { normalizeEmail } from "../lib/auth/login-flow";
 import { GENERIC_ERROR, InputError, errorLine, errorText } from "../lib/errors";
-import { choice, id, ids, readEvent, readExpense, text, whole } from "../lib/forms";
+import { choice, id, ids, readEvent, readExpense, readReceipt, text, whole } from "../lib/forms";
 import { formatShort } from "../lib/dates";
 import { formatEuro } from "../lib/money";
 import type { EventItem, Group } from "../lib/model";
+import { MAX_PHOTO_BYTES, ReadError, readPhoto, type ReadReceipt } from "../lib/receipt";
 import { openDebts, planPayments } from "../lib/split";
 import { loadGroup, note } from "../lib/store";
 import { familyName, isPolling, personLabel } from "../lib/view";
@@ -283,6 +285,73 @@ export async function saveExpenseAction(form: FormData): Promise<ActionResult> {
     stmts.push(note(event.id, `${existing ? "hat die Ausgabe geändert" : "hat eine Ausgabe eingetragen"}: ${x.title}, ${formatEuro(x.amount)}, bezahlt von ${familyName(g, x.payer)}`));
     await exec(stmts);
     return `/termin/${event.id}#kosten`;
+  });
+}
+
+export type ReadResult = { ok: true; receipt: ReadReceipt } | { ok: false; message: string };
+
+const READ_TEXT: Record<string, string> = {
+  format: "Dieses Bild kann ich nicht lesen. Bitte nimm ein normales Foto.",
+  unlesbar: "Auf dem Foto war keine Rechnung zu erkennen. Versuch es noch einmal mit mehr Licht und möglichst gerade.",
+  zeit: "Das Lesen hat zu lange gedauert. Versuch es noch einmal.",
+};
+
+/** Liest ein Rechnungsfoto. Ändert nichts: Die Posten landen erst im Formular und werden dort geprüft. */
+export async function readReceiptAction(form: FormData): Promise<ReadResult> {
+  const userId = await getSessionUserId();
+  if (userId === null) redirect(LOGIN_PATH);
+  try {
+    // Nur freigeschaltete Personen: Jedes Lesen kostet Guthaben.
+    if ((await loadGroup(await getAppDb(), userId)) === null) throw new Error("OHANA:KEIN_ZUGANG");
+    const photo = form.get("photo");
+    if (!(photo instanceof Blob) || photo.size === 0) throw new InputError("Bitte wähl ein Foto aus.");
+    if (photo.size > MAX_PHOTO_BYTES) throw new InputError("Das Foto ist zu groß.");
+    const token = (await headers()).get("x-vercel-oidc-token") ?? process.env.VERCEL_OIDC_TOKEN;
+    if (!token) throw new ReadError("token");
+    return { ok: true, receipt: await readPhoto(new Uint8Array(await photo.arrayBuffer()), token) };
+  } catch (error) {
+    if (error instanceof ReadError) {
+      console.error(`[rechnung-lesen] fehlgeschlagen: grund=${error.reason}`);
+      return { ok: false, message: READ_TEXT[error.reason] ?? "Das Lesen klappt gerade nicht. Du kannst die Posten von Hand eintragen." };
+    }
+    const message = errorText(error);
+    if (message === null) console.error(errorLine("rechnung-lesen", error));
+    return { ok: false, message: message ?? GENERIC_ERROR };
+  }
+}
+
+export async function saveReceiptAction(form: FormData): Promise<ActionResult> {
+  return run("rechnung", async ({ g, exec }) => {
+    const event = eventOf(g, id(form, "eventId"));
+    const existing = form.get("id") ? g.expenses.find((e) => e.id === id(form) && !e.deletedAt) : null;
+    if (existing === undefined) throw new Error("OHANA:WEG");
+    const x = readReceipt(form, g);
+    const expenseId = existing?.id ?? randomUUID();
+    await exec([
+      {
+        text: "select save_receipt($1, $2, $3, $4, $5, $6, $7::uuid[], $8::text[], $9::int[], $10::bigint[])",
+        params: [
+          !existing, expenseId, event.id, x.title, x.payer, x.amount,
+          x.items.map((i) => i.id), x.items.map((i) => i.title), x.items.map((i) => i.qty), x.items.map((i) => i.cents),
+        ],
+      },
+      note(event.id, `${existing ? "hat die Rechnung geändert" : "hat eine Rechnung eingetragen"}: ${x.title}, ${formatEuro(x.amount)}, bezahlt von ${familyName(g, x.payer)}`),
+    ]);
+    return `/termin/${event.id}/ausgabe/${expenseId}/rechnung`;
+  });
+}
+
+export async function claimItemAction(form: FormData): Promise<ActionResult> {
+  return run("ankreuzen", async ({ g, exec }) => {
+    const item = g.items.find((i) => i.id === id(form));
+    const expense = item && g.expenses.find((e) => e.id === item.expenseId && !e.deletedAt);
+    if (!item || !expense) throw new Error("OHANA:WEG");
+    const family = id(form, "family");
+    const n = whole(form, "n", 0, 999, "Anzahl");
+    await exec([
+      { text: "select claim_item($1, $2, $3)", params: [item.id, family, n] },
+      note(expense.eventId, `kreuzt an für ${familyName(g, family)}: ${n} × ${item.title}`),
+    ]);
   });
 }
 

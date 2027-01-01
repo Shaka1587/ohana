@@ -2,7 +2,7 @@
 import { InputError } from "./errors";
 import { isDay, isTime } from "./dates";
 import { MAX_CENTS, parseEuro } from "./money";
-import type { Audience, Group, Guest, Mode, Person } from "./model";
+import type { Audience, Group, Guest, Mode, Person, ReceiptItem } from "./model";
 import { splitPerFamily, splitPerPerson, type FamilyCents } from "./split";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -100,7 +100,7 @@ function readWhen(form: FormData): When {
 
 export type ExpenseInput = {
   title: string;
-  mode: Mode;
+  mode: Exclude<Mode, "rechnung">;
   payer: string;
   amount: number;
   unit: number | null;
@@ -139,4 +139,31 @@ export function readExpense(form: FormData, g: Pick<Group, "families" | "persons
   const shares = splitPerPerson(amount, people, g.families);
   if (shares.length === 0) throw new InputError("Bitte wähl mindestens eine Person aus.");
   return { ...base, participants: people.map((p) => p.id), shares };
+}
+
+export type ReceiptInput = { title: string; payer: string; amount: number; items: Omit<ReceiptItem, "expenseId">[] };
+export const MAX_ITEMS = 100;
+
+/** Rechnung mit Posten. Bekannte Posten bringen ihre ID mit, neue bekommen eine. Ganz leere Zeilen zählen nicht. */
+export function readReceipt(form: FormData, g: Pick<Group, "families">): ReceiptInput {
+  const title = text(form, "title", 80, "Wofür war die Ausgabe?");
+  const payer = id(form, "payer");
+  if (!g.families.some((f) => f.id === payer)) throw new InputError("Bitte wähl aus, wer bezahlt hat.");
+  const column = (name: string) => form.getAll(name).map((v) => (typeof v === "string" ? v.trim() : ""));
+  const [itemIds, titles, qtys, prices] = ["itemId", "itemTitle", "itemQty", "itemPrice"].map(column);
+  const items = titles.flatMap((name, i) => {
+    if (name === "" && !prices[i]) return [];
+    const where = `Posten ${i + 1}${name ? ` (${name.slice(0, 40)})` : ""}`;
+    if (name === "" || name.length > 80) throw new InputError(`${where}: bitte einen Namen mit höchstens 80 Zeichen.`);
+    const qty = /^\d{1,3}$/.test(qtys[i] ?? "") ? Number(qtys[i]) : 0;
+    if (qty < 1) throw new InputError(`${where}: bitte eine Anzahl von 1 bis 999.`);
+    const cents = parseEuro(prices[i]);
+    if (cents === null) throw new InputError(`${where}: bitte den Preis angeben, zum Beispiel 12,50.`);
+    return [{ id: UUID.test(itemIds[i] ?? "") ? itemIds[i] : crypto.randomUUID(), title: name, qty, cents }];
+  });
+  if (items.length === 0) throw new InputError("Bitte trag mindestens einen Posten ein.");
+  if (items.length > MAX_ITEMS) throw new InputError(`Bitte höchstens ${MAX_ITEMS} Posten.`);
+  const amount = parseEuro(form.get("amount"));
+  if (amount === null) throw new InputError("Bitte gib an, was insgesamt bezahlt wurde, zum Beispiel 145,90.");
+  return { title, payer, amount, items };
 }

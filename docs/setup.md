@@ -19,5 +19,8 @@ Nur Namen und IDs, keine Passwörter oder Verbindungsadressen mit Passwort.
 
 Der Schlüssel für die Session-Cookies wird aus `DATABASE_PASSWORD` abgeleitet (`lib/auth/server.ts`). Ein neues Passwort meldet alle ab.
 
+## Rechnungen lesen (Vercel AI Gateway)
+Kein Schlüssel nötig: Die App meldet sich mit dem Token an, das Vercel jeder Anfrage mitgibt (`x-vercel-oidc-token`). Modelle und Reihenfolge stehen in `lib/receipt.ts`. Im Log steht bei Problemen `[rechnung-lesen] … grund=http-…`: 402 oder 403 heißt, dass Guthaben oder Freischaltung fehlt.
+
 ## Migrationen
 `db/migrations/` spielt Claude ein, erst auf `ci`, nach dem Merge auf `production`. `db/seed/ci.sql` kommt nur auf `ci`.

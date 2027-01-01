@@ -1,0 +1,93 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { claimItemAction } from "../../../../../actions";
+import { Shell } from "../../../../../../components/Shell";
+import { Stepper } from "../../../../../../components/Stepper";
+import { formatEuro } from "../../../../../../lib/money";
+import { receiptItems, receiptSummary } from "../../../../../../lib/receipt";
+import { eaters, familyName, mayManage } from "../../../../../../lib/view";
+import { getEvent } from "../../../event";
+
+type Props = { params: Promise<{ id: string; ausgabe: string }>; searchParams: Promise<{ fuer?: string | string[] }> };
+
+/** Ankreuzen, was man hatte. Jeder Tipp wird sofort gespeichert, damit alle am Tisch denselben Stand sehen. */
+export default async function ReceiptPage({ params, searchParams }: Props) {
+  const { g, event } = await getEvent(params);
+  const { ausgabe } = await params;
+  const { fuer } = await searchParams;
+  const expense = g.expenses.find((e) => e.id === ausgabe && e.eventId === event.id && e.mode === "rechnung" && !e.deletedAt);
+  if (!expense) notFound();
+
+  const manage = mayManage(g, expense);
+  const people = eaters(g, event, expense);
+  const family = (manage && people.find((x) => x.family.id === fuer)?.family.id) || g.me.familyId;
+  const own = family === g.me.familyId;
+  const label = (id: string) => people.find((x) => x.family.id === id)?.label ?? familyName(g, id);
+  const items = receiptItems(g, expense.id);
+  const s = receiptSummary(g, expense);
+  const due = g.shares.filter((x) => x.expenseId === expense.id && x.familyId === family).reduce((n, x) => n + x.cents, 0);
+  const here = `/termin/${event.id}/ausgabe/${expense.id}`;
+
+  return (
+    <Shell g={g} tab="termine" title={expense.title} back={`/termin/${event.id}#kosten`}>
+      {manage && people.length > 1 ? (
+        <nav className="card" aria-label="Für wen ankreuzen">
+          <h2>Für wen?</h2>
+          <div className="choices">
+            {people.map((x) => (
+              <Link key={x.family.id} className="chip" href={`${here}/rechnung?fuer=${x.family.id}`} replace scroll={false} aria-current={x.family.id === family}>
+                {x.label}
+              </Link>
+            ))}
+          </div>
+        </nav>
+      ) : null}
+      <section className="card">
+        <h2>{own ? "Was hattet ihr?" : `Was hatte ${label(family)}?`}</h2>
+        {items.map((i) => {
+          const mine = i.by.find((x) => x.family.id === family)?.qty ?? 0;
+          return (
+            <div key={i.id} className={i.free > 0 || mine > 0 ? "line" : "line done"}>
+              <span>
+                {i.qty > 1 ? `${i.qty} × ` : ""}
+                {i.title}
+                <small>
+                  {formatEuro(i.cents)}
+                  {i.by.length ? ` · ${i.by.map((x) => (i.qty > 1 ? `${x.qty} ${label(x.family.id)}` : label(x.family.id))).join(", ")}` : ""}
+                  {i.free > 0 ? ` · ${i.qty > 1 ? `${i.free} offen` : "offen"}` : ""}
+                </small>
+              </span>
+              <Stepper
+                action={claimItemAction}
+                id={i.id}
+                value={mine}
+                free={i.free}
+                label={i.title}
+                single={i.qty === 1 ? (own ? ["Hatten wir", "✓ Wir"] : ["Ankreuzen", "✓ Dabei"]) : undefined}
+              >
+                <input type="hidden" name="family" value={family} />
+              </Stepper>
+            </div>
+          );
+        })}
+      </section>
+      <section className="card saldo sticky">
+        <span>
+          {own ? "Euer Anteil" : `Anteil ${label(family)}`}
+          <small>{s.openPieces > 0 ? `Noch offen: ${formatEuro(s.openCents)}, trägt bis dahin ${familyName(g, expense.payerFamily)}` : "Alles angekreuzt ✓"}</small>
+        </span>
+        <strong>{formatEuro(due)}</strong>
+      </section>
+      {s.extra !== 0 ? (
+        <p className="hint">
+          Im Anteil steckt {s.extra > 0 ? "das Trinkgeld" : "der Rabatt"} schon drin: {formatEuro(s.extra)} auf alle Posten verteilt.
+        </p>
+      ) : null}
+      {manage ? (
+        <Link className="small-link" href={here}>
+          Rechnung ändern
+        </Link>
+      ) : null}
+    </Shell>
+  );
+}

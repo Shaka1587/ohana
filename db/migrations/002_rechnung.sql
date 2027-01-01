@@ -1,0 +1,190 @@
+-- Migration 002: Restaurantrechnung mit Posten zum Ankreuzen (docs/auftraege/002.md).
+-- Ausführen als Owner-Rolle durch Claude, nach 001. Grundsätze wie dort: RLS auf jeder Tabelle, Geld nur über Funktionen.
+--
+-- Was eine Familie schuldet, hängt nur von ihren eigenen Kreuzen ab, nie von denen der anderen:
+--   Betrag × (Summe ihrer Posten) / (Summe aller Posten), auf ganze Cent abgerundet.
+-- Trinkgeld und Rabatt verteilen sich dadurch anteilig. Bereits Bezahltes ändert sich nicht, wenn andere weiter ankreuzen.
+
+ALTER TABLE expenses DROP CONSTRAINT expenses_mode_check,
+  ADD CONSTRAINT expenses_mode_check CHECK (mode IN ('familie', 'person', 'menge', 'rechnung'));
+
+CREATE TABLE receipt_items (
+  id uuid PRIMARY KEY,
+  expense_id uuid NOT NULL REFERENCES expenses (id) ON DELETE CASCADE,
+  sort integer NOT NULL,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
+  qty integer NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  -- Preis der ganzen Zeile, nicht pro Stück: So gehen auch krumme Stückpreise auf.
+  cents bigint NOT NULL CHECK (cents BETWEEN 1 AND 10000000)
+);
+CREATE INDEX receipt_items_expense ON receipt_items (expense_id);
+
+CREATE TABLE receipt_claims (
+  item_id uuid NOT NULL REFERENCES receipt_items (id) ON DELETE CASCADE,
+  family_id uuid NOT NULL REFERENCES families (id),
+  qty integer NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  PRIMARY KEY (item_id, family_id)
+);
+
+-- Offenen Anteil einer Familie neu bestimmen. Nur innerhalb von lock_money aufrufen.
+-- Neue Zeile statt Änderung: Wer noch den alten Betrag sieht, kann ihn nicht mehr abhaken oder abrechnen.
+CREATE FUNCTION refresh_receipt_share(p_expense uuid, p_family uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_exp expenses; v_total bigint; v_weight numeric; v_due bigint; v_fixed bigint; v_open bigint;
+BEGIN
+  SELECT * INTO v_exp FROM expenses WHERE id = p_expense;
+  SELECT sum(cents) INTO v_total FROM receipt_items WHERE expense_id = p_expense;
+  SELECT coalesce(sum(i.cents::numeric * c.qty / i.qty), 0) INTO v_weight
+    FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id WHERE i.expense_id = p_expense AND c.family_id = p_family;
+  -- Erst auf 6 Stellen runden: 1/3 + 2/3 darf nicht durch Rechenungenauigkeit einen Cent verlieren.
+  v_due := floor(round(v_exp.amount_cents * v_weight / v_total, 6));
+  IF p_family = v_exp.payer_family AND NOT EXISTS (
+    SELECT 1 FROM receipt_items i WHERE i.expense_id = p_expense
+      AND i.qty > (SELECT coalesce(sum(c.qty), 0) FROM receipt_claims c WHERE c.item_id = i.id)
+  ) THEN
+    -- Alles angekreuzt: Die zahlende Familie trägt den Rest, also auch übrige Cent.
+    SELECT v_exp.amount_cents - coalesce(sum(cents), 0) INTO v_due FROM shares WHERE expense_id = p_expense AND family_id <> p_family;
+  END IF;
+  SELECT coalesce(sum(cents) FILTER (WHERE paid_at IS NOT NULL OR settlement_id IS NOT NULL), 0),
+         coalesce(sum(cents) FILTER (WHERE paid_at IS NULL AND settlement_id IS NULL), 0)
+    INTO v_fixed, v_open FROM shares WHERE expense_id = p_expense AND family_id = p_family;
+  IF v_due < v_fixed THEN PERFORM fail('SCHON_BEZAHLT'); END IF;
+  IF v_due = v_fixed + v_open THEN RETURN; END IF;
+  DELETE FROM shares WHERE expense_id = p_expense AND family_id = p_family AND paid_at IS NULL AND settlement_id IS NULL;
+  IF v_due > v_fixed THEN
+    INSERT INTO shares (expense_id, family_id, cents) VALUES (p_expense, p_family, v_due - v_fixed);
+  END IF;
+END $$;
+
+-- Rechnung anlegen oder ändern. Posten mit bekannter ID behalten ihre Kreuze, fehlende Posten fallen weg.
+CREATE FUNCTION save_receipt(
+  p_new boolean, p_id uuid, p_event uuid, p_title text, p_payer uuid, p_amount bigint,
+  p_items uuid[], p_titles text[], p_qtys integer[], p_cents bigint[]
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_old expenses; v_family uuid;
+BEGIN
+  PERFORM lock_money();
+  PERFORM 1 FROM events WHERE id = p_event AND deleted_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN PERFORM fail('WEG'); END IF;
+  IF coalesce(cardinality(p_items), 0) NOT BETWEEN 1 AND 100 OR cardinality(p_titles) <> cardinality(p_items)
+    OR cardinality(p_qtys) <> cardinality(p_items) OR cardinality(p_cents) <> cardinality(p_items)
+    OR (SELECT count(DISTINCT i) FROM unnest(p_items) i) <> cardinality(p_items)
+  THEN PERFORM fail('SUMME'); END IF;
+
+  IF p_new THEN
+    INSERT INTO expenses (id, event_id, title, mode, payer_family, amount_cents, created_by)
+      VALUES (p_id, p_event, p_title, 'rechnung', p_payer, p_amount, app_person());
+  ELSE
+    SELECT * INTO v_old FROM expenses WHERE id = p_id AND event_id = p_event AND deleted_at IS NULL FOR UPDATE;
+    IF v_old.id IS NULL OR v_old.mode <> 'rechnung' THEN PERFORM fail('WEG'); END IF;
+    IF NOT may_manage(v_old) THEN PERFORM fail('KEIN_RECHT'); END IF;
+    IF EXISTS (SELECT 1 FROM shares WHERE expense_id = p_id AND (paid_at IS NOT NULL OR settlement_id IS NOT NULL)) THEN
+      PERFORM fail('SCHON_BEZAHLT');
+    END IF;
+    UPDATE expenses SET title = p_title, payer_family = p_payer, amount_cents = p_amount WHERE id = p_id;
+    DELETE FROM shares WHERE expense_id = p_id;
+    DELETE FROM receipt_items WHERE expense_id = p_id AND id <> ALL (p_items);
+  END IF;
+
+  INSERT INTO receipt_items AS r (id, expense_id, sort, title, qty, cents)
+    SELECT i, p_id, n, t, q, c FROM unnest(p_items, p_titles, p_qtys, p_cents) WITH ORDINALITY AS x (i, t, q, c, n)
+    ON CONFLICT (id) DO UPDATE SET sort = excluded.sort, title = excluded.title, qty = excluded.qty, cents = excluded.cents
+      WHERE r.expense_id = p_id;
+  -- Eine ID aus einer anderen Rechnung wurde oben still übergangen.
+  IF (SELECT count(*) FROM receipt_items WHERE expense_id = p_id) <> cardinality(p_items) THEN PERFORM fail('WEG'); END IF;
+  IF EXISTS (
+    SELECT 1 FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id WHERE i.expense_id = p_id GROUP BY i.id HAVING sum(c.qty) > i.qty
+  ) THEN PERFORM fail('NICHT_GENUG'); END IF;
+
+  FOR v_family IN
+    SELECT DISTINCT c.family_id FROM receipt_claims c JOIN receipt_items i ON i.id = c.item_id WHERE i.expense_id = p_id AND c.family_id <> p_payer
+  LOOP PERFORM refresh_receipt_share(p_id, v_family); END LOOP;
+  PERFORM refresh_receipt_share(p_id, p_payer);
+END $$;
+
+-- „Wir hatten n davon.“ Nie mehr als auf der Rechnung steht, auch wenn alle am Tisch gleichzeitig tippen.
+CREATE FUNCTION claim_item(p_item uuid, p_family uuid, p_n integer) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_item receipt_items; v_exp expenses; v_others integer;
+BEGIN
+  PERFORM lock_money();
+  SELECT * INTO v_item FROM receipt_items WHERE id = p_item FOR UPDATE;
+  SELECT e.* INTO v_exp FROM expenses e JOIN events v ON v.id = e.event_id
+    WHERE e.id = v_item.expense_id AND e.deleted_at IS NULL AND v.deleted_at IS NULL FOR UPDATE OF e;
+  IF v_exp.id IS NULL THEN PERFORM fail('WEG'); END IF;
+  IF p_family <> app_family() AND NOT may_manage(v_exp) THEN PERFORM fail('KEIN_RECHT'); END IF;
+  IF p_n IS NULL OR p_n < 0 THEN PERFORM fail('SUMME'); END IF;
+  SELECT coalesce(sum(qty), 0) INTO v_others FROM receipt_claims WHERE item_id = p_item AND family_id <> p_family;
+  IF v_others + p_n > v_item.qty THEN PERFORM fail('NICHT_GENUG'); END IF;
+  IF p_n = 0 THEN
+    DELETE FROM receipt_claims WHERE item_id = p_item AND family_id = p_family;
+  ELSE
+    INSERT INTO receipt_claims (item_id, family_id, qty) VALUES (p_item, p_family, p_n)
+      ON CONFLICT (item_id, family_id) DO UPDATE SET qty = excluded.qty;
+  END IF;
+  IF p_family <> v_exp.payer_family THEN PERFORM refresh_receipt_share(v_exp.id, p_family); END IF;
+  PERFORM refresh_receipt_share(v_exp.id, v_exp.payer_family);
+END $$;
+
+-- Wie in 001, dazu die Sperre für Rechnungen am Anfang.
+CREATE OR REPLACE FUNCTION save_expense(
+  p_new boolean, p_id uuid, p_event uuid, p_title text, p_mode text, p_payer uuid, p_amount bigint,
+  p_unit bigint, p_qty integer, p_participants uuid[], p_families uuid[], p_cents bigint[]
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_old expenses; v_taken integer;
+BEGIN
+  PERFORM lock_money();
+  -- Rechnungen laufen nur über save_receipt; ein Wechsel ließe Posten ohne passende Anteile zurück.
+  IF p_mode = 'rechnung' OR EXISTS (SELECT 1 FROM expenses WHERE id = p_id AND mode = 'rechnung') THEN PERFORM fail('SUMME'); END IF;
+  PERFORM 1 FROM events WHERE id = p_event AND deleted_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN PERFORM fail('WEG'); END IF;
+
+  IF p_new THEN
+    INSERT INTO expenses (id, event_id, title, mode, payer_family, amount_cents, unit_cents, qty, participants, created_by)
+      VALUES (p_id, p_event, p_title, p_mode, p_payer, p_amount, p_unit, p_qty, p_participants, app_person());
+  ELSE
+    SELECT * INTO v_old FROM expenses WHERE id = p_id AND event_id = p_event AND deleted_at IS NULL FOR UPDATE;
+    IF v_old.id IS NULL THEN PERFORM fail('WEG'); END IF;
+    IF NOT may_manage(v_old) THEN PERFORM fail('KEIN_RECHT'); END IF;
+    IF EXISTS (SELECT 1 FROM shares WHERE expense_id = p_id AND (paid_at IS NOT NULL OR settlement_id IS NOT NULL)) THEN
+      PERFORM fail('SCHON_BEZAHLT');
+    END IF;
+    UPDATE expenses SET title = p_title, mode = p_mode, payer_family = p_payer, amount_cents = p_amount,
+      unit_cents = p_unit, qty = p_qty, participants = p_participants WHERE id = p_id;
+    IF p_mode = 'menge' AND v_old.mode = 'menge' THEN
+      SELECT coalesce(sum(qty), 0) INTO v_taken FROM shares WHERE expense_id = p_id;
+      IF v_taken > p_qty THEN PERFORM fail('NICHT_GENUG'); END IF;
+      -- Neue Zeilen statt Änderung: eine Abrechnung mit altem Stand fällt so sicher auf (start_settlement).
+      WITH alt AS (DELETE FROM shares WHERE expense_id = p_id RETURNING family_id, qty)
+      INSERT INTO shares (expense_id, family_id, qty, cents) SELECT p_id, family_id, qty, qty * p_unit FROM alt;
+    ELSE
+      DELETE FROM shares WHERE expense_id = p_id;
+    END IF;
+  END IF;
+
+  IF p_mode <> 'menge' THEN
+    IF coalesce(cardinality(p_families), 0) = 0 OR cardinality(p_families) <> cardinality(p_cents)
+      OR (SELECT count(DISTINCT f) FROM unnest(p_families) f) <> cardinality(p_families)
+      OR (SELECT coalesce(sum(c), 0) FROM unnest(p_cents) c) <> p_amount
+      OR EXISTS (SELECT 1 FROM unnest(p_cents) c WHERE c IS NULL OR c < 0)
+    THEN PERFORM fail('SUMME'); END IF;
+    INSERT INTO shares (expense_id, family_id, cents)
+      SELECT p_id, f, c FROM unnest(p_families, p_cents) AS x (f, c);
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------- Rechte
+
+REVOKE ALL ON receipt_items, receipt_claims FROM PUBLIC, app_user;
+REVOKE ALL ON FUNCTION refresh_receipt_share(uuid, uuid), claim_item(uuid, uuid, integer),
+  save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[]) FROM PUBLIC, app_user;
+GRANT SELECT ON receipt_items, receipt_claims TO app_user;
+GRANT EXECUTE ON FUNCTION claim_item(uuid, uuid, integer),
+  save_receipt(boolean, uuid, uuid, text, uuid, bigint, uuid[], text[], integer[], bigint[]) TO app_user;
+
+ALTER TABLE receipt_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE receipt_items FORCE ROW LEVEL SECURITY;
+ALTER TABLE receipt_claims ENABLE ROW LEVEL SECURITY;
+ALTER TABLE receipt_claims FORCE ROW LEVEL SECURITY;
+CREATE POLICY lesen ON receipt_items FOR SELECT TO app_user USING ((SELECT app_person()) IS NOT NULL);
+CREATE POLICY lesen ON receipt_claims FOR SELECT TO app_user USING ((SELECT app_person()) IS NOT NULL);

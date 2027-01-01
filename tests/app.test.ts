@@ -140,7 +140,7 @@ describe("Referenzwerte", () => {
 
 describe("Zugang", () => {
   const TABLES = ["families", "persons", "events", "event_people", "responses", "guests", "date_options", "votes", "tasks",
-    "task_claims", "settlements", "transfers", "expenses", "shares", "activity"];
+    "task_claims", "settlements", "transfers", "expenses", "shares", "receipt_items", "receipt_claims", "activity"];
 
   it("ohne Sitzung führt jede Aktion zum Login", async () => {
     const event = await newEvent();
@@ -184,6 +184,9 @@ describe("Zugang", () => {
       "update shares set paid_at = now()",
       "update expenses set amount_cents = 1",
       "delete from expenses",
+      "update receipt_items set cents = 1",
+      "delete from receipt_claims",
+      "select refresh_receipt_share(gen_random_uuid(), gen_random_uuid())",
       "insert into settlements (created_by) select app_person()",
       "update transfers set received_at = now()",
       "select user_id from persons",

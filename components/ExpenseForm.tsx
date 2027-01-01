@@ -1,17 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { saveExpenseAction } from "../app/actions";
-import type { Expense, Family, Mode } from "../lib/model";
+import { useRef, useState } from "react";
+import { saveExpenseAction, saveReceiptAction } from "../app/actions";
+import type { Expense, Family, Mode, ReceiptItem } from "../lib/model";
 import { centsToInput } from "../lib/money";
 import type { Candidate, ExpenseChoices } from "../lib/view";
 import { ActionForm } from "./ActionForm";
+import { ReceiptFields } from "./ReceiptFields";
 
 type Props = {
   eventId: string;
   expense?: Expense;
   families: Family[];
   choices: ExpenseChoices;
+  items: ReceiptItem[];
   myFamily: string;
   defaultMode: Mode;
 };
@@ -20,18 +22,24 @@ const MODES: [Mode, string, string][] = [
   ["familie", "Pro Familie", "Jede Familie zahlt gleich viel."],
   ["person", "Pro Person", "Kinder zählen halb."],
   ["menge", "Nach Anzahl", "Zum Beispiel Karten. Jede Familie nimmt sich ihre Anzahl selbst."],
+  ["rechnung", "Nach Rechnung", "Rechnung fotografieren, danach kreuzt jeder an, was er hatte."],
 ];
 
 export function ExpenseForm(p: Props) {
   const [mode, setMode] = useState<Mode>(p.expense?.mode ?? p.defaultMode);
+  const [busy, setBusy] = useState(false);
+  const titleField = useRef<HTMLInputElement>(null);
   const x = p.expense;
+  const receipt = mode === "rechnung";
+  // Eine gespeicherte Rechnung bleibt eine Rechnung, sonst gingen die Kreuze der anderen verloren.
+  const modes = x ? MODES.filter(([value]) => (value === "rechnung") === (x.mode === "rechnung")) : MODES;
   return (
-    <ActionForm action={saveExpenseAction} className="stack">
+    <ActionForm action={receipt ? saveReceiptAction : saveExpenseAction} className="stack">
       <input type="hidden" name="eventId" value={p.eventId} />
       {x ? <input type="hidden" name="id" value={x.id} /> : null}
       <label>
         Wofür?
-        <input name="title" defaultValue={x?.title} maxLength={80} required placeholder="Zum Beispiel Karten" />
+        <input ref={titleField} name="title" defaultValue={x?.title} maxLength={80} required placeholder="Zum Beispiel Karten" />
       </label>
       <label>
         Wer hat bezahlt?
@@ -43,18 +51,29 @@ export function ExpenseForm(p: Props) {
           ))}
         </select>
       </label>
-      <fieldset className="choices">
-        <legend>Wie teilen?</legend>
-        {MODES.map(([value, label]) => (
-          <label key={value} className="chip">
-            <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
-            {label}
-          </label>
-        ))}
-      </fieldset>
+      {modes.length > 1 ? (
+        <fieldset className="choices">
+          <legend>Wie teilen?</legend>
+          {modes.map(([value, label]) => (
+            <label key={value} className="chip">
+              <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       <p className="hint">{MODES.find(([value]) => value === mode)![2]}</p>
 
-      {mode === "menge" ? (
+      {receipt ? (
+        <ReceiptFields
+          items={p.items}
+          amount={x?.amount ?? null}
+          onBusy={setBusy}
+          onTitle={(title) => {
+            if (titleField.current && titleField.current.value.trim() === "") titleField.current.value = title;
+          }}
+        />
+      ) : mode === "menge" ? (
         <>
           <div className="row">
             <label>
@@ -82,7 +101,9 @@ export function ExpenseForm(p: Props) {
 
       {mode === "familie" ? <FamilyPicker families={p.families} choices={p.choices} /> : null}
       {mode === "person" ? <PersonPicker families={p.families} choices={p.choices} /> : null}
-      <button className="primary">{x ? "Speichern" : "Ausgabe eintragen"}</button>
+      <button className="primary" disabled={busy}>
+        {receipt ? "Speichern und ankreuzen" : x ? "Speichern" : "Ausgabe eintragen"}
+      </button>
     </ActionForm>
   );
 }
