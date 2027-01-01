@@ -5,7 +5,8 @@ export type Audience = "alle" | "maenner" | "frauen" | "erwachsene" | "auswahl";
 export type Vote = "ja" | "vielleicht" | "nein";
 export type Mode = "familie" | "person" | "menge" | "rechnung";
 
-export type Family = { id: string; name: string; sort: number };
+/** name steht überall in der App: der Nachname oder, wenn die Familie keinen möchte, die Vornamen. surname ist nur die Eingabe. */
+export type Family = { id: string; name: string; surname: string; sort: number };
 export type Person = {
   id: string;
   familyId: string;

@@ -6,14 +6,16 @@ Einstieg für jede Sitzung. Am Ende „Stand“ und „Nächster Schritt“ aktu
 | Bereich | Stand |
 | --- | --- |
 | Auftrag 001 und 002 | am 01.01.2027 nach `main` gemergt (Davids Freigabe). Rechnungen lesen läuft über n8n (`docs/n8n.md`) |
+| Auftrag 003 (jede Familie pflegt ihre Namen) | PR offen, `ci` hat Migration 003. Vor dem Merge Migration 003 auf `production` einspielen: Die neue App braucht ihre Funktionen, die alte läuft damit weiter |
 | Datenbank `ci` | Migration 001, 002 und Seed eingespielt, Prüfsumme (`db/fingerprint.sql`) stimmt; Davids Testkonto hat die Verwaltung. Seit 31.12. stehen dort auf seinen Wunsch die echten Vornamen (Familie A–F) statt der erfundenen, nur in der Datenbank; Seed und Tests bleiben erfunden |
 | Datenbank `production` | seit 01.01.2027: Migration 001 und 002 eingespielt, Prüfsumme gleich wie `ci`; Familien angelegt, Davids Konto hat die Verwaltung. Adresse: `ohana-silk.vercel.app` |
-| Vercel | Projekt `ohana`, Variablen ohne Passwort gesetzt; `DATABASE_PASSWORD` für Preview von David eingetragen (31.12.), Production folgt nach dem Merge. Vor dem Start: Schutz der Produktionsadresse so stellen, dass Freunde ohne Vercel-Konto hineinkommen (Vorschauen bleiben geschützt) |
+| Vercel | Projekt `ohana`, alle Variablen gesetzt. Seit 01.01.2027 ist die Produktionsadresse ohne Vercel-Konto erreichbar (Schutz `prod_deployment_urls_and_all_previews`), Vorschauen bleiben geschützt. Tarif Hobby: nur private, nicht kommerzielle Nutzung |
 
 ## Nächster Schritt
-1. David setzt das Passwort von `app_user` auf `production` und trägt es als `DATABASE_PASSWORD` (Production) in Vercel ein, danach neu veröffentlichen.
-2. Anmeldung durch David prüfen, dann die Produktionsadresse für Personen ohne Vercel-Konto öffnen (Vorschauen bleiben geschützt).
-3. Zweite Familie freischalten und an einer Sitzung testen. Dabei prüfen: Login-Mail im Posteingang, Teilen-Menü, Dunkelmodus.
+1. Auftrag 003 freigeben, Migration auf `production`, mergen.
+2. Beta-Test mit einer zweiten Familie (freigeschaltet am 01.01.2027, Login-Mail kam in den Posteingang): Event mit Abstimmung und Restaurantrechnung. Rückmeldungen einarbeiten, Test-Event löschen.
+3. Vercel: Team Settings → Data Preferences, Datennutzung für KI-Training abschalten (macht David).
+4. Übrige Familien freischalten.
 
 ## Bewusste Entscheidungen
 - Eine Installation ist eine Gruppe. Alle freigeschalteten Personen dürfen alles lesen, auch Events, die nicht für sie sind („Weitere Termine“).

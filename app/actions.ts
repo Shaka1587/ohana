@@ -462,26 +462,27 @@ async function runAdmin(name: string, work: (w: Work) => Promise<string | void>)
   });
 }
 
+/** Neue Familie: nur die Verwaltung. Nachname ändern: auch die Familie selbst, leer ist erlaubt. */
 export async function saveFamilyAction(form: FormData): Promise<ActionResult> {
+  if (form.get("id")) {
+    return run("familie", ({ exec }) => exec([{ text: "select rename_family($1, $2)", params: [id(form), text(form, "name", 40)] }]));
+  }
   return runAdmin("familie", async ({ g, exec }) => {
-    const name = text(form, "name", 40, "Wie heißt die Familie?");
-    if (form.get("id")) return exec([{ text: "update families set name = $2 where id = $1", params: [id(form), name] }]);
     const sort = Math.max(0, ...g.families.map((f) => f.sort)) + 1;
-    return exec([{ text: "insert into families (name, sort) values ($1, $2)", params: [name, sort] }]);
+    return exec([{ text: "insert into families (name, sort) values ($1, $2)", params: [text(form, "name", 40, "Wie heißt die Familie?"), sort] }]);
   });
 }
 
+/** Person anlegen oder ändern: die eigene Familie, die Verwaltung bei allen. Kinder gehen auch ohne Namen. */
 export async function savePersonAction(form: FormData): Promise<ActionResult> {
-  return runAdmin("person", async ({ g, exec }) => {
-    const name = text(form, "name", 40, "Wie heißt die Person?");
+  return run("person", async ({ g, exec }) => {
     const kind = choice(form, "kind", ["mann", "frau", "kind"] as const);
-    if (!form.get("id")) {
-      return exec([{ text: "insert into persons (family_id, name, kind) values ($1, $2, $3)", params: [id(form, "familyId"), name, kind] }]);
-    }
-    const person = g.persons.find((p) => p.id === id(form));
-    if (!person) throw new Error("OHANA:WEG");
-    if (kind === "kind" && person.hasLogin) throw new InputError("Wer einen Zugang hat, kann kein Kind sein.");
-    return exec([{ text: "update persons set name = $2, kind = $3 where id = $1", params: [person.id, name, kind] }]);
+    const name = text(form, "name", 40, kind === "kind" ? undefined : "Wie heißt die Person?");
+    const person = form.get("id") ? g.persons.find((p) => p.id === id(form)) : null;
+    if (person === undefined) throw new Error("OHANA:WEG");
+    if (kind === "kind" && person?.hasLogin) throw new InputError("Wer einen Zugang hat, kann kein Kind sein.");
+    const family = person ? person.familyId : id(form, "familyId");
+    return exec([{ text: "select save_member($1, $2, $3, $4)", params: [person?.id ?? null, family, name, kind] }]);
   });
 }
 
@@ -514,8 +515,8 @@ export async function setAccessAction(form: FormData): Promise<ActionResult> {
 }
 
 export async function setRemovedAction(form: FormData): Promise<ActionResult> {
-  return runAdmin("entfernen", async ({ exec }) => {
+  return run("entfernen", async ({ exec }) => {
     const removed = choice(form, "removed", ["ja", "nein"] as const) === "ja";
-    await exec([{ text: "update persons set removed = $2 where id = $1", params: [id(form), removed] }]);
+    await exec([{ text: "select set_member_removed($1, $2)", params: [id(form), removed] }]);
   });
 }

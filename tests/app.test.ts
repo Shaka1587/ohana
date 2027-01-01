@@ -201,14 +201,63 @@ describe("Zugang", () => {
   it("Verwaltung nur für David: andere scheitern, er selbst kann sich nicht aussperren", async () => {
     for (const [action, values] of [
       [A.saveFamilyAction, { name: "Neu" }],
-      [A.savePersonAction, { familyId: F.palme, name: "Neu", kind: "mann" }],
+      [A.saveFamilyAction, { id: F.welle, name: "Neu" }],
+      [A.savePersonAction, { familyId: F.welle, name: "Neu", kind: "mann" }],
+      [A.savePersonAction, { id: P.willi, name: "Neu", kind: "kind" }],
       [A.setAccessAction, { id: P.wim, active: "nein" }],
+      [A.setAccessAction, { id: P.pia, active: "nein" }],
       [A.setRemovedAction, { id: P.wim, removed: "ja" }],
+      [A.setRemovedAction, { id: P.willi, removed: "ja" }],
+      [A.setRemovedAction, { id: P.pia, removed: "ja" }],
       [A.grantAccessAction, { id: P.pit, email: "a@example.com" }],
     ] as [Action, Record<string, string>][]) {
       await expect(as("pit", action, values)).rejects.toThrow(ERROR_TEXT.KEIN_RECHT);
     }
     await expect(as("wim", A.setAccessAction, { id: P.wim, active: "nein" })).rejects.toThrow(ERROR_TEXT.KEIN_RECHT);
+    await expect(as("wim", A.setRemovedAction, { id: P.wim, removed: "ja" })).rejects.toThrow(ERROR_TEXT.KEIN_RECHT);
+  });
+
+  it("die eigene Familie pflegt jeder selbst: Nachname freiwillig, Kinder auch ohne Namen", async () => {
+    const kids = async () => (await group(db, "test-pit")).persons.filter((p) => p.familyId === F.palme && p.kind === "kind" && !p.removed).map((p) => p.name);
+    const family = async () => (await group(db, "test-wim")).families.find((f) => f.id === F.palme)!;
+
+    await as("pit", A.saveFamilyAction, { id: F.palme, name: " " });
+    expect(await family()).toMatchObject({ surname: "", name: "Pia & Pit" });
+    await as("pia", A.saveFamilyAction, { id: F.palme, name: "Palmen" });
+    expect(await family()).toMatchObject({ surname: "Palmen", name: "Palmen" });
+
+    await as("pit", A.savePersonAction, { id: P.pelle, name: "", kind: "kind" });
+    await as("pit", A.savePersonAction, { familyId: F.palme, name: "", kind: "kind" });
+    expect(await kids()).toEqual(["Kind 1", "Kind 2"]);
+    // Noch einmal leer gespeichert behält die Nummer, eine frei gewordene wird wieder vergeben.
+    await as("pit", A.savePersonAction, { id: P.pelle, name: "", kind: "kind" });
+    expect(await kids()).toEqual(["Kind 1", "Kind 2"]);
+    await as("pit", A.setRemovedAction, { id: P.pelle, removed: "ja" });
+    await as("pit", A.savePersonAction, { familyId: F.palme, name: "", kind: "kind" });
+    expect(await kids()).toEqual(["Kind 1", "Kind 2"]);
+    await as("pia", A.setRemovedAction, { id: P.pelle, removed: "nein" });
+    await as("pia", A.savePersonAction, { id: P.pelle, name: "Pelle", kind: "kind" });
+    expect(await kids()).toContain("Pelle");
+
+    await expect(as("pit", A.savePersonAction, { familyId: F.palme, name: "", kind: "mann" })).rejects.toThrow("Wie heißt die Person?");
+    await as("wim", A.saveFamilyAction, { id: F.duene, name: "" });
+    await as("wim", A.savePersonAction, { id: P.dirk, name: "Dirki", kind: "mann" });
+    expect((await group(db, "test-wim")).families.find((f) => f.id === F.duene)!.name).toBe("Dirki & Dora");
+  });
+
+  it("die Familienfunktionen prüfen Familie und Zugang auch ohne App", async () => {
+    for (const [user, sql, error] of [
+      ["test-pit", `select save_member('${P.willi}', '${F.palme}', 'x', 'kind')`, "WEG"],
+      ["test-pit", `select save_member(null, '${F.welle}', 'x', 'kind')`, "KEIN_RECHT"],
+      ["test-pit", `select save_member('${P.pia}', '${F.palme}', 'x', 'kind')`, "persons_child_no_login"],
+      ["test-pit", "select set_member_removed(gen_random_uuid(), true)", "KEIN_RECHT"],
+      ["test-pit", `select check_family('${F.palme}')`, "permission denied"],
+      ["fremd", `select rename_family('${F.palme}', 'x')`, "KEIN_ZUGANG"],
+      ["fremd", `select save_member(null, '${F.palme}', 'x', 'kind')`, "KEIN_ZUGANG"],
+      ["fremd", `select set_member_removed('${P.pelle}', true)`, "KEIN_ZUGANG"],
+    ]) {
+      await expect(asUser(db, user, [{ text: sql }]), sql).rejects.toThrow(error);
+    }
   });
 
   it("Freischalten legt ein Konto an und verknüpft es; vorhandene Adresse wird übernommen, doppelte abgelehnt", async () => {

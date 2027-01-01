@@ -111,6 +111,12 @@ export function agenda(g: Group, today: string): Agenda {
   };
 }
 
+/** „Pit & Pia“: So heißt eine Familie ohne Nachnamen. */
+export function firstNames(persons: Person[], familyId: string): string {
+  const adults = persons.filter((p) => p.familyId === familyId && p.kind !== "kind" && !p.removed);
+  return adults.map((p) => p.name).join(" & ") || "Ohne Namen";
+}
+
 export function familyName(g: Pick<Group, "families">, id: string): string {
   return g.families.find((f) => f.id === id)?.name ?? "?";
 }

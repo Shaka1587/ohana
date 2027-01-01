@@ -12,9 +12,7 @@ export function Shell({ g, tab, title, back, children }: { g: Group; tab: Tab; t
     { id: "termine", href: "/", label: "Termine", icon: <path d="M4 7h16v13H4zM4 11h16M8 4v4M16 4v4" /> },
     { id: "kasse", href: "/kasse", label: "Kasse", icon: <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15 9.2A4 4 0 1 0 15 14.8M7.5 11h5M7.5 13h5" /> },
     { id: "verlauf", href: "/verlauf", label: "Verlauf", icon: <path d="M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /> },
-    ...(g.me.isAdmin
-      ? [{ id: "verwaltung" as const, href: "/verwaltung", label: "Familien", icon: <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5M17.5 14.5c2 .8 3.5 2.9 3.5 5.5" /> }]
-      : []),
+    { id: "verwaltung", href: "/verwaltung", label: g.me.isAdmin ? "Familien" : "Familie", icon: <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5M17.5 14.5c2 .8 3.5 2.9 3.5 5.5" /> },
   ];
   return (
     <>

@@ -20,7 +20,7 @@ describe("Beträge", () => {
 });
 
 describe("Aufteilen und Ausgleichen (Zufallsfälle)", () => {
-  const families: Family[] = ["a", "b", "c", "d", "e", "f"].map((id, sort) => ({ id, name: id, sort }));
+  const families: Family[] = ["a", "b", "c", "d", "e", "f"].map((id, sort) => ({ id, name: id, surname: id, sort }));
   let seed = 7;
   const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   it("Anteile gehen auf, Salden sind danach 0, höchstens n − 1 Zahlungen", () => {
