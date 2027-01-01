@@ -49,8 +49,9 @@ CREATE FUNCTION set_member_removed(p_id uuid, p_removed boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v persons;
 BEGIN
-  SELECT * INTO v FROM persons WHERE id = p_id;
-  PERFORM check_family(v.family_id);
+  PERFORM check_family((SELECT family_id FROM persons WHERE id = p_id));
+  -- Erst sperren, dann prüfen: Sonst könnte die Verwaltung die Person gerade freischalten.
+  SELECT * INTO v FROM persons WHERE id = p_id FOR UPDATE;
   IF v.is_admin OR (v.user_id IS NOT NULL AND NOT app_admin()) THEN PERFORM fail('KEIN_RECHT'); END IF;
   UPDATE persons SET removed = p_removed WHERE id = p_id;
 END $$;
