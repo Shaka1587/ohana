@@ -73,14 +73,14 @@ export default async function ReceiptPage({ params, searchParams }: Props) {
       </section>
       <section className="card saldo sticky">
         <span>
-          {own ? "Euer Anteil" : `Anteil ${label(family)}`}
+          {own ? "Von euch angekreuzt" : `Angekreuzt für ${label(family)}`}
           <small>{s.openPieces > 0 ? `Noch offen: ${formatEuro(s.openCents)}, trägt bis dahin ${label(expense.payerFamily)}` : "Alles angekreuzt ✓"}</small>
         </span>
         <strong>{formatEuro(due)}</strong>
       </section>
       {s.extra !== 0 ? (
         <p className="hint">
-          Im Anteil steckt {s.extra > 0 ? "das Trinkgeld" : "der Rabatt"} schon drin: {formatEuro(s.extra)} auf alle Posten verteilt.
+          Im Betrag steckt {s.extra > 0 ? "das Trinkgeld" : "der Rabatt"} schon drin: {formatEuro(s.extra)} auf alle Posten verteilt.
         </p>
       ) : null}
       {manage ? (
