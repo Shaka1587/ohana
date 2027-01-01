@@ -312,6 +312,8 @@ export async function readReceiptAction(form: FormData): Promise<ReadResult> {
   } catch (error) {
     if (error instanceof ReadError) {
       console.error(`[rechnung-lesen] fehlgeschlagen: grund=${error.reason}`);
+      // 402 und 403: Bei Vercel fehlt Zahlungsmittel, Guthaben oder Freischaltung (docs/setup.md).
+      if (/^http-40[23]/.test(error.reason)) return { ok: false, message: "Das Lesen ist noch nicht freigeschaltet. Du kannst die Posten von Hand eintragen." };
       return { ok: false, message: READ_TEXT[error.reason] ?? "Das Lesen klappt gerade nicht. Du kannst die Posten von Hand eintragen." };
     }
     const message = errorText(error);

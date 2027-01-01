@@ -277,6 +277,8 @@ describe("Foto lesen", () => {
     expect((await readPhoto(JPEG, "t", call)).items).toHaveLength(3);
     expect(call.mock.calls.map((c) => JSON.parse(String(c[1]!.body)).model)).toEqual(MODELS);
     await expect(readPhoto(JPEG, "t", reply({ error: "geheim" }, 402))).rejects.toThrow(/^http-402-402$/);
+    const blocked = { error: { type: "customer_verification_required", message: "geheim" } };
+    await expect(readPhoto(JPEG, "t", reply(blocked, 403))).rejects.toThrow(/^http-403:customer_verification_required-403:customer_verification_required$/);
   });
 
   it("liest nur für freigeschaltete Personen und nur Fotos in erlaubter Größe; im Log steht nur der Grund", async () => {

@@ -100,7 +100,7 @@ export function ReceiptFields({ items, amount, onTitle, onBusy }: Props) {
         <div className="receipt-row head" aria-hidden="true">
           <span>Anz.</span>
           <span>Was</span>
-          <span>Zusammen €</span>
+          <span>Preis €</span>
           <span />
         </div>
         {rows.map((r, i) => (
@@ -117,7 +117,7 @@ export function ReceiptFields({ items, amount, onTitle, onBusy }: Props) {
         <button type="button" onClick={() => setRows((old) => [...old, newRow()])}>
           + Posten
         </button>
-        <p className="hint">Etwas geteilt, zum Beispiel eine Platte für vier? Anzahl auf 4 setzen, dann nimmt sich jeder ein Viertel.</p>
+        <p className="hint">Der Preis gilt für die ganze Zeile. Etwas geteilt, zum Beispiel eine Platte für vier? Anzahl auf 4 setzen, dann nimmt sich jeder ein Viertel.</p>
       </fieldset>
 
       <label>
