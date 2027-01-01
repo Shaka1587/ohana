@@ -3,7 +3,7 @@
 export type Kind = "mann" | "frau" | "kind";
 export type Audience = "alle" | "maenner" | "frauen" | "erwachsene" | "auswahl";
 export type Vote = "ja" | "vielleicht" | "nein";
-export type Mode = "familie" | "person" | "menge";
+export type Mode = "familie" | "person" | "menge" | "rechnung";
 
 export type Family = { id: string; name: string; sort: number };
 export type Person = {
@@ -60,6 +60,9 @@ export type Share = {
   paid: boolean;
   settlementId: string | null;
 };
+/** Zeile einer Rechnung. cents ist der Preis der ganzen Zeile, units die gleichen Teile, in die sie zerfällt: ungeteilt die Stückzahl, sonst die Zahl der Leute. Kreuze zählen in Teilen. */
+export type ReceiptItem = { id: string; expenseId: string; title: string; qty: number; cents: number; units: number };
+export type ReceiptClaim = { itemId: string; familyId: string; qty: number };
 export type Settlement = { id: string; eventId: string | null; createdBy: string; day: string; cancelled: boolean };
 export type Transfer = { id: string; settlementId: string; from: string; to: string; cents: number; received: boolean };
 export type Activity = { id: number; at: string; personId: string; eventId: string | null; text: string };
@@ -78,6 +81,8 @@ export type Group = {
   claims: TaskClaim[];
   expenses: Expense[];
   shares: Share[];
+  items: ReceiptItem[];
+  itemClaims: ReceiptClaim[];
   settlements: Settlement[];
   transfers: Transfer[];
 };

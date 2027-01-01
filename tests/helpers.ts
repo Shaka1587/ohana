@@ -11,6 +11,7 @@ export async function createTestDb(): Promise<{ db: Db; owner: PGlite }> {
   const owner = new PGlite();
   await owner.exec("CREATE ROLE app_user LOGIN NOBYPASSRLS");
   await owner.exec(read("db/migrations/001_schema.sql"));
+  await owner.exec(read("db/migrations/002_rechnung.sql"));
   await owner.exec(read("db/seed/ci.sql"));
   const db: Db = {
     transaction: (stmts) =>

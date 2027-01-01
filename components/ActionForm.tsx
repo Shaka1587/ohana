@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActionResult } from "../app/actions";
 
 type Props = {
@@ -21,6 +21,14 @@ export function ActionForm({ action, children, className, confirm: question, res
   const ref = useRef<HTMLFormElement>(null);
   const [state, dispatch, pending] = useActionState(async (_: ActionResult | null, form: FormData) => action(form), null);
 
+  const [asking, setAsking] = useState<FormData | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const questionId = useId();
+  const send = (form: FormData) => startTransition(() => dispatch(form));
+
+  useEffect(() => {
+    if (asking) dialog.current?.showModal();
+  }, [asking]);
   useEffect(() => {
     if (state?.ok && resetOnOk) ref.current?.reset();
   }, [state, resetOnOk]);
@@ -32,13 +40,35 @@ export function ActionForm({ action, children, className, confirm: question, res
       aria-busy={pending}
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || (question && !window.confirm(question))) return;
+        if (pending) return;
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         const form = new FormData(event.currentTarget, submitter);
-        startTransition(() => dispatch(form));
+        if (question) setAsking(form);
+        else send(form);
       }}
     >
       <fieldset disabled={pending}>{children}</fieldset>
+      {question && asking ? (
+        // Eigene Rückfrage statt window.confirm: In eingebetteten Browsern anderer Apps erscheint das nicht und gilt als „Nein“.
+        <dialog ref={dialog} aria-labelledby={questionId} onClose={() => setAsking(null)}>
+          <p id={questionId}>{question}</p>
+          <div className="actions">
+            <button type="button" onClick={() => dialog.current?.close()}>
+              Nein
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                dialog.current?.close();
+                send(asking);
+              }}
+            >
+              Ja
+            </button>
+          </div>
+        </dialog>
+      ) : null}
       {state && !state.ok ? (
         <p className="error" role="alert">
           {state.message}

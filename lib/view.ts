@@ -1,7 +1,8 @@
 /** Auswertungen für die Seiten: wer ist gemeint, wer kommt, was ist offen. Ohne React. */
-import type { EventItem, Expense, Group, Guest, Kind, Person } from "./model";
+import type { EventItem, Expense, Family, Group, Guest, Kind, Person } from "./model";
 import { formatShort } from "./dates";
-import { openQuantity } from "./split";
+import { receiptSummary } from "./receipt";
+import { openQuantity, runningSettlement } from "./split";
 
 export const AUDIENCE_LABEL = { alle: "Alle", maenner: "Nur Männer", frauen: "Nur Frauen", erwachsene: "Nur Erwachsene", auswahl: "Eigene Auswahl" } as const;
 export const KIND_LABEL = { mann: "Mann", frau: "Frau", kind: "Kind" } as const;
@@ -71,6 +72,7 @@ export function openItems(g: Group, event: EventItem): string[] {
     if (e.eventId !== event.id || e.deletedAt) continue;
     const open = openQuantity(e, g.shares);
     if (open > 0) items.push(`${open} × ${e.title}`);
+    if (e.mode === "rechnung" && receiptSummary(g, e).openPieces > 0) items.push(`Rechnung ${e.title} ankreuzen`);
   }
   return items;
 }
@@ -119,6 +121,18 @@ export function personLabel(g: Pick<Group, "families" | "persons">, person: Pers
   return twin ? `${person.name} (${familyName(g, person.familyId)})` : person.name;
 }
 
+/**
+ * Wer hinter einer Familie steckt, mit Vornamen: „Pit & Pia“, beim Herrenabend nur „Pit“.
+ * Es zählen die eingeladenen Erwachsenen; ist keiner eingeladen, alle Erwachsenen der Familie.
+ */
+export function familyPeople(g: Group, event: EventItem, familyId: string): string {
+  const adults = g.persons.filter((p) => p.familyId === familyId && p.kind !== "kind" && !p.removed);
+  const here = adults.filter((p) => isInvited(g, event, p));
+  const people = here.length ? here : adults;
+  if (people.length === 0) return familyName(g, familyId);
+  return people.length === 1 ? personLabel(g, people[0]) : people.map((p) => p.name).join(" & ");
+}
+
 export type Candidate = { id: string; familyId: string; name: string; label: string; kind: Kind | "gast" };
 export type ExpenseChoices = {
   /** Teilnehmende: stehen direkt im Formular. */
@@ -155,6 +169,33 @@ export function expenseChoices(g: Group, event: EventItem, expense?: Expense): E
   };
 }
 
+/** Wie may_manage in der Datenbank: wer eingetragen hat, die zahlende Familie, die Verwaltung. Nur für die Anzeige. */
+export function mayManage(g: Pick<Group, "me">, expense: Expense): boolean {
+  return expense.createdBy === g.me.id || expense.payerFamily === g.me.familyId || g.me.isAdmin;
+}
+
+/**
+ * Für wen auf einer Rechnung angekreuzt werden kann: Familien mit Zusage, mit Kreuzen und die eigene; ohne Zusagen alle Eingeladenen.
+ * Kommt aus einer Familie nur eine Person, steht nur ihr Name da.
+ */
+export function eaters(g: Group, event: EventItem, expense: Expense): { family: Family; label: string }[] {
+  const a = attendance(g, event);
+  const here = a.coming.length + a.guests.length > 0 ? [...a.coming, ...a.guests] : a.waiting;
+  const items = new Set(g.items.filter((i) => i.expenseId === expense.id).map((i) => i.id));
+  const ids = new Set([
+    g.me.familyId,
+    expense.payerFamily,
+    ...here.map((x) => x.familyId),
+    ...g.itemClaims.filter((c) => items.has(c.itemId)).map((c) => c.familyId),
+  ]);
+  return g.families
+    .filter((f) => ids.has(f.id))
+    .map((family) => {
+      const members = here.filter((x) => x.familyId === family.id);
+      return { family, label: members.length === 1 ? members[0].name : familyPeople(g, event, family.id) };
+    });
+}
+
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function comingLabel(a: Attendance): string {
@@ -182,4 +223,24 @@ export function shareText(g: Group, event: EventItem, url: string): string {
   if (open.length) lines.push(`Offen: ${open.join(", ")}`);
   lines.push(url);
   return lines.join("\n");
+}
+
+export type EventCosts = { total: number; own: number; inCashbox: boolean };
+
+/** Kosten eines Events und was die eigene Familie davon gerade trägt; null ohne Ausgaben. inCashbox: Anteile stecken schon in der laufenden Abrechnung der Kasse. */
+export function eventCosts(g: Group, event: EventItem): EventCosts | null {
+  const expenses = new Map(g.expenses.filter((e) => e.eventId === event.id && !e.deletedAt).map((e) => [e.id, e]));
+  if (expenses.size === 0) return null;
+  const shares = g.shares.filter((s) => expenses.has(s.expenseId));
+  const cashbox = runningSettlement(g, null)?.settlement.id;
+  return {
+    total: [...expenses.values()].reduce((n, e) => n + e.amount, 0),
+    // Was noch niemand genommen oder angekreuzt hat, trägt die zahlende Familie.
+    own: [...expenses.values()].reduce((n, e) => {
+      const parts = shares.filter((s) => s.expenseId === e.id && (e.payerFamily === g.me.familyId ? s.familyId !== g.me.familyId : s.familyId === g.me.familyId));
+      const cents = parts.reduce((sum, s) => sum + s.cents, 0);
+      return n + (e.payerFamily === g.me.familyId ? e.amount - cents : cents);
+    }, 0),
+    inCashbox: shares.some((s) => s.settlementId !== null && s.settlementId === cashbox),
+  };
 }

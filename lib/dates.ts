@@ -47,3 +47,15 @@ export function addDays(day: string, n: number): string {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+
+export type DayKind = "abends" | "wochenende";
+
+/** Die nächsten n passenden Tage ab `from`: „abends“ sind Montag bis Freitag, „wochenende“ Samstag und Sonntag. */
+export function proposeDays(kind: DayKind, from: string, n: number): string[] {
+  const days: string[] = [];
+  for (let day = from; days.length < n; day = addDays(day, 1)) {
+    const weekend = [0, 6].includes(noon(day).getUTCDay());
+    if (weekend === (kind === "wochenende")) days.push(day);
+  }
+  return days;
+}

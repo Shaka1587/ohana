@@ -2,7 +2,7 @@
 import { InputError } from "./errors";
 import { isDay, isTime } from "./dates";
 import { MAX_CENTS, parseEuro } from "./money";
-import type { Audience, Group, Guest, Mode, Person } from "./model";
+import type { Audience, Group, Guest, Mode, Person, ReceiptItem } from "./model";
 import { splitPerFamily, splitPerPerson, type FamilyCents } from "./split";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -38,6 +38,8 @@ export function whole(form: FormData, name: string, min: number, max: number, la
   if (!(n >= min && n <= max)) throw new InputError(`${label}: bitte eine Zahl von ${min} bis ${max}.`);
   return n;
 }
+
+export const MAX_OPTIONS = 10;
 
 export type When =
   | { kind: "fest"; day: string; time: string | null }
@@ -94,13 +96,13 @@ function readWhen(form: FormData): When {
   const times = form.getAll("optionTime");
   const options = form.getAll("optionDay").flatMap((day, i) => (isDay(day) ? [{ day, time: time(times[i]) }] : []));
   const unique = options.filter((o, i) => options.findIndex((x) => x.day === o.day && x.time === o.time) === i);
-  if (unique.length < 2 || unique.length > 5) throw new InputError("Bitte gib 2 bis 5 verschiedene Terminvorschläge an.");
+  if (unique.length < 2 || unique.length > MAX_OPTIONS) throw new InputError(`Bitte wähl 2 bis ${MAX_OPTIONS} verschiedene Terminvorschläge.`);
   return { kind, options: unique };
 }
 
 export type ExpenseInput = {
   title: string;
-  mode: Mode;
+  mode: Exclude<Mode, "rechnung">;
   payer: string;
   amount: number;
   unit: number | null;
@@ -139,4 +141,37 @@ export function readExpense(form: FormData, g: Pick<Group, "families" | "persons
   const shares = splitPerPerson(amount, people, g.families);
   if (shares.length === 0) throw new InputError("Bitte wähl mindestens eine Person aus.");
   return { ...base, participants: people.map((p) => p.id), shares };
+}
+
+/** „Fischplatte für 3“ kommt gleich in drei Teilen, zwei „Grillplatten für 2“ in vier. Gilt nur für neue Posten, ändern geht beim Ankreuzen. */
+export function unitsFor(title: string, qty: number): number {
+  const n = Number(/(?:für|f\.)\s*(\d{1,2})(?![\d,.])(?!\s*(?:€|euro|cl|ml|l\b|g\b|kg))/i.exec(title)?.[1] ?? 1);
+  return n >= 2 && n * qty <= 50 ? n * qty : qty;
+}
+
+export type ReceiptInput = { title: string; payer: string; amount: number; items: Omit<ReceiptItem, "expenseId">[] };
+export const MAX_ITEMS = 100;
+
+/** Rechnung mit Posten. Bekannte Posten bringen ihre ID mit, neue bekommen eine. Ganz leere Zeilen zählen nicht. */
+export function readReceipt(form: FormData, g: Pick<Group, "families">): ReceiptInput {
+  const title = text(form, "title", 80, "Wofür war die Ausgabe?");
+  const payer = id(form, "payer");
+  if (!g.families.some((f) => f.id === payer)) throw new InputError("Bitte wähl aus, wer bezahlt hat.");
+  const column = (name: string) => form.getAll(name).map((v) => (typeof v === "string" ? v.trim() : ""));
+  const [itemIds, titles, qtys, prices] = ["itemId", "itemTitle", "itemQty", "itemPrice"].map(column);
+  const items = titles.flatMap((name, i) => {
+    if (name === "" && !prices[i]) return [];
+    const where = `Posten ${i + 1}${name ? ` (${name.slice(0, 40)})` : ""}`;
+    if (name === "" || name.length > 80) throw new InputError(`${where}: bitte einen Namen mit höchstens 80 Zeichen.`);
+    const qty = /^\d{1,3}$/.test(qtys[i] ?? "") ? Number(qtys[i]) : 0;
+    if (qty < 1) throw new InputError(`${where}: bitte eine Anzahl von 1 bis 999.`);
+    const cents = parseEuro(prices[i]);
+    if (cents === null) throw new InputError(`${where}: bitte den Preis angeben, zum Beispiel 12,50.`);
+    return [{ id: UUID.test(itemIds[i] ?? "") ? itemIds[i] : crypto.randomUUID(), title: name, qty, cents, units: unitsFor(name, qty) }];
+  });
+  if (items.length === 0) throw new InputError("Bitte trag mindestens einen Posten ein.");
+  if (items.length > MAX_ITEMS) throw new InputError(`Bitte höchstens ${MAX_ITEMS} Posten.`);
+  const amount = parseEuro(form.get("amount"));
+  if (amount === null) throw new InputError("Bitte gib an, was insgesamt bezahlt wurde, zum Beispiel 145,90.");
+  return { title, payer, amount, items };
 }

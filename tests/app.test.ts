@@ -30,7 +30,7 @@ import { asUser } from "../lib/db";
 import { ERROR_TEXT } from "../lib/errors";
 import { balances, lastSettlement, openDebts, planPayments, runningSettlement } from "../lib/split";
 import { loadActivity, loadGroup } from "../lib/store";
-import { agenda, attendance, expenseChoices, openItems, shareText } from "../lib/view";
+import { agenda, attendance, eventCosts, expenseChoices, familyPeople, openItems, shareText } from "../lib/view";
 
 let db: Db;
 let owner: PGlite;
@@ -140,7 +140,7 @@ describe("Referenzwerte", () => {
 
 describe("Zugang", () => {
   const TABLES = ["families", "persons", "events", "event_people", "responses", "guests", "date_options", "votes", "tasks",
-    "task_claims", "settlements", "transfers", "expenses", "shares", "activity"];
+    "task_claims", "settlements", "transfers", "expenses", "shares", "receipt_items", "receipt_claims", "activity"];
 
   it("ohne Sitzung führt jede Aktion zum Login", async () => {
     const event = await newEvent();
@@ -184,6 +184,9 @@ describe("Zugang", () => {
       "update shares set paid_at = now()",
       "update expenses set amount_cents = 1",
       "delete from expenses",
+      "update receipt_items set cents = 1",
+      "delete from receipt_claims",
+      "select refresh_receipt_share(gen_random_uuid(), gen_random_uuid())",
       "insert into settlements (created_by) select app_person()",
       "update transfers set received_at = now()",
       "select user_id from persons",
@@ -253,11 +256,15 @@ describe("Events", () => {
     expect([a.coming.length, a.declined.map((p) => p.name)]).toEqual([4, ["Pit"]]);
   });
 
-  it("Abstimmung: 2 bis 5 Vorschläge, festlegen nur wer angelegt hat, Stimmen werden zu Antworten", async () => {
+  it("Abstimmung: 2 bis 10 Vorschläge, festlegen nur wer angelegt hat, Stimmen werden zu Antworten", async () => {
     const poll = { when: "abstimmung", optionDay: ["2027-03-06", "2027-03-13", ""], optionTime: ["18:00", "", ""] };
-    await expect(newEvent("pit", { ...poll, optionDay: ["2027-03-06"] })).rejects.toThrow("2 bis 5");
+    await expect(newEvent("pit", { ...poll, optionDay: ["2027-03-06"] })).rejects.toThrow("2 bis 10");
+    const days = (n: number) => Array.from({ length: n }, (_, i) => `2027-03-${10 + i}`);
+    await expect(newEvent("pit", { ...poll, optionDay: days(11) })).rejects.toThrow("2 bis 10");
+    const many = await newEvent("pit", { ...poll, optionDay: days(10) });
+    expect((await group(db, "test-pit")).options.filter((o) => o.eventId === many)).toHaveLength(10);
     const id = await newEvent("pit", poll);
-    const option = (await group(db, "test-pit")).options[0];
+    const option = (await group(db, "test-pit")).options.find((o) => o.eventId === id)!;
     expect(option).toMatchObject({ day: "2027-03-06", time: "18:00" });
     await as("kai", A.voteAction, { id: option.id, vote: "ja" });
     await as("dora", A.voteAction, { id: option.id, vote: "nein" });
@@ -266,8 +273,9 @@ describe("Events", () => {
     await expect(as("kai", A.saveEventAction, { ...EVENT, id })).rejects.toThrow("legt fest");
     await as("pit", A.fixDateAction, { id: option.id });
     const g = await group(db, "test-pit");
-    expect(g.events[0]).toMatchObject({ day: "2027-03-06", time: "18:00" });
-    expect(attendance(g, g.events[0])).toMatchObject({ coming: [{ name: "Kai" }], declined: [{ name: "Dora" }] });
+    const event = g.events.find((e) => e.id === id)!;
+    expect(event).toMatchObject({ day: "2027-03-06", time: "18:00" });
+    expect(attendance(g, event)).toMatchObject({ coming: [{ name: "Kai" }], declined: [{ name: "Dora" }] });
   });
 
   it("Aufgaben: nie mehr übernehmen als gebraucht", async () => {
@@ -334,6 +342,56 @@ describe("Events", () => {
     expect(text).toContain("Offen: 10 × Karten");
     expect(text).toContain(`/termin/${id}`);
     expect(text).not.toMatch(/€|Geheimweg/);
+  });
+});
+
+describe("Ein Event für sich abrechnen", () => {
+  const plan = (g: Awaited<ReturnType<typeof group>>, scope: string | null) =>
+    runningSettlement(g, scope)!.transfers.map(({ from, to, cents }) => ({ from, to, cents }));
+
+  it("R10: nur dieses Event, im Gesamtsaldo zählt es bis zum Eingang mit", async () => {
+    const { men, r4 } = await referenceCases();
+    expect(await saldo(men)).toEqual({ welle: -3000, palme: 6000, koralle: 0, duene: -3000 });
+    await as("dirk", A.startSettlementAction, { scope: men });
+    let g = await group(db, "test-wim");
+    const transfers = runningSettlement(g, men)!.transfers;
+    expect(transfers.map((t) => [t.from, t.to, t.cents]).sort()).toEqual([[F.welle, F.palme, 3000], [F.duene, F.palme, 3000]]);
+    expect(runningSettlement(g, null)).toBeNull();
+    expect(openDebts(g, null).some((d) => d.expenseId === r4)).toBe(false);
+    expect(await saldo()).toEqual({ welle: -8134, palme: -3333, koralle: 14467, duene: -3000 });
+    await expect(as("pit", A.markShareAction, { id: await shareId(r4, F.welle), paid: "ja" })).rejects.toThrow(ERROR_TEXT.IN_ABRECHNUNG);
+    for (const t of transfers) await as("pit", A.markTransferAction, { id: t.id, received: "ja" });
+    expect(await saldo()).toEqual({ welle: -5134, palme: -9333, koralle: 14467, duene: 0 });
+    expect(await saldo(men)).toEqual({ welle: 0, palme: 0, koralle: 0, duene: 0 });
+
+    // Ein Haken lässt sich zurücknehmen und steht dann wieder in beiden Salden.
+    await as("pit", A.markTransferAction, { id: transfers.find((t) => t.from === F.duene)!.id, received: "nein" });
+    expect((await saldo()).duene).toBe(-3000);
+    g = await group(db, "test-wim");
+    expect(eventCosts(g, g.events.find((e) => e.id === men)!)).toEqual({ total: 9000, own: 3000, inCashbox: false });
+  });
+
+  it("Kasse und Event laufen nebeneinander, ohne etwas doppelt abzurechnen", async () => {
+    const { event, men } = await referenceCases();
+    await as("dirk", A.startSettlementAction, { scope: men });
+    await as("kai", A.startSettlementAction, {});
+    const g = await group(db, "test-wim");
+    expect(plan(g, null)).toEqual([{ from: F.palme, to: F.koralle, cents: 9333 }, { from: F.welle, to: F.koralle, cents: 5134 }]);
+    expect(await saldo()).toEqual({ welle: -8134, palme: -3333, koralle: 14467, duene: -3000 });
+    await expect(as("kai", A.startSettlementAction, { scope: event })).rejects.toThrow(ERROR_TEXT.NICHTS_OFFEN);
+    await expect(as("kai", A.startSettlementAction, { scope: men })).rejects.toThrow(ERROR_TEXT.LAEUFT_SCHON);
+    expect(eventCosts(g, g.events.find((e) => e.id === event)!)).toMatchObject({ inCashbox: true });
+  });
+
+  it("abbrechen gibt die Anteile an den laufenden Saldo zurück; umschalten geht vorher nicht", async () => {
+    const { men } = await referenceCases();
+    await as("dirk", A.startSettlementAction, { scope: men });
+    await expect(as("pit", A.saveEventAction, { ...EVENT, id: men, separate: "on" })).rejects.toThrow(ERROR_TEXT.SCHON_ABGERECHNET);
+    const { settlement } = runningSettlement(await group(db, "test-wim"), men)!;
+    await as("dirk", A.cancelSettlementAction, { id: settlement.id });
+    const g = await group(db, "test-wim");
+    expect(openDebts(g, men)).toHaveLength(2);
+    expect(openDebts(g, null).filter((d) => d.eventId === men)).toHaveLength(2);
   });
 });
 
@@ -534,5 +592,18 @@ describe("Wer bei einer Ausgabe zur Wahl steht", () => {
   it("„Nur Erwachsene“ lädt alle außer Kindern ein", async () => {
     const id = await newEvent("wim", { audience: "erwachsene" });
     expect((await choices(id)).shown).toEqual(["Dirk", "Dora", "Kai", "Kira", "Pia", "Pit", "Wanda", "Wim"]);
+  });
+
+  it("statt der Familie stehen die Vornamen der eingeladenen Erwachsenen da", async () => {
+    await newEvent();
+    await newEvent("wim", { audience: "maenner" });
+    await newEvent("wim", { audience: "auswahl", people: P.pelle });
+    await owner.query("update persons set name = 'Wanda' where id = $1", [P.pia]);
+    const g = await group(db, "test-wim");
+    const names = (audience: string, family: string) => familyPeople(g, g.events.find((e) => e.audience === audience)!, family);
+    expect([names("alle", F.palme), names("maenner", F.palme), names("auswahl", F.palme)]).toEqual(["Pit & Wanda", "Pit", "Pit & Wanda"]);
+    await newEvent("wim", { audience: "frauen" });
+    const h = await group(db, "test-wim");
+    expect(familyPeople(h, h.events.find((e) => e.audience === "frauen")!, F.palme)).toBe("Wanda (Palme)");
   });
 });

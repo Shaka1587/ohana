@@ -53,13 +53,14 @@ summary small { display: inline; }
 .plus { color: var(--plus); }
 .minus { color: var(--minus); }
 .error, .notice { background: var(--coral-soft); color: var(--ink); border-radius: 12px; padding: 10px 12px; margin: 10px 0 0; }
+.notice.good { background: var(--lagoon-soft); }
 .badge { display: inline-block; font-size: 0.82rem; border-radius: 99px; padding: 3px 10px; background: var(--sand); color: var(--ink); margin: 2px 0; }
 .badge.ok { background: var(--lagoon-soft); color: var(--plus); }
 .badge.ask { background: var(--coral-soft); color: var(--coral); font-weight: 600; }
 
 form { margin: 0; }
 form > fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
-.stack, .stack > fieldset { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.stack, form.stack > fieldset { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 label { display: grid; gap: 5px; font-weight: 600; font-size: 0.95rem; min-width: 0; }
 input, select, textarea { font: inherit; font-weight: 400; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; width: 100%; min-width: 0; min-height: 46px; }
 /* Kästchen und Datumswähler bleiben auch im Dunkelmodus hell. */
@@ -84,6 +85,9 @@ button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 9p
 button:disabled, fieldset:disabled button { opacity: 0.45; cursor: default; }
 main > .button, .stack button.primary { width: 100%; }
 .card > .button, .card > form > fieldset > .primary { margin: 4px 0 10px; }
+dialog { border: 0; border-radius: var(--radius); padding: 20px; width: min(340px, calc(100vw - 40px)); background: var(--shell); color: var(--ink); font-weight: 400; }
+dialog::backdrop { background: rgb(15 40 38 / 0.45); }
+dialog .actions button { flex: 1; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tick { min-width: 104px; padding-inline: 12px; }
 .tick.on { background: var(--lagoon-soft); border-color: transparent; color: var(--plus); }
@@ -104,6 +108,8 @@ main > .button, .stack button.primary { width: 100%; }
 .segmented button { border-radius: 0; margin-left: -1px; padding-inline: 14px; font-weight: 500; }
 .segmented button:first-of-type { border-radius: 99px 0 0 99px; }
 .segmented button:last-of-type { border-radius: 0 99px 99px 0; }
+a.chip { text-decoration: none; }
+a.chip[aria-current="true"],
 [aria-pressed="true"]:not(.tick) { background: var(--lagoon); border-color: var(--lagoon); color: var(--shell); }
 .option { padding: 12px 0; border-top: 1px solid var(--line); }
 .option p { margin: 0 0 6px; }
@@ -120,6 +126,24 @@ main > .button, .stack button.primary { width: 100%; }
 .expense header > :last-child { flex: none; }
 .expense header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .expense .lines { margin-bottom: 0; }
+.photo { position: relative; width: 100%; background: var(--lagoon); border-color: var(--lagoon); color: var(--shell); margin-bottom: 6px; }
+.photo.busy { opacity: 0.6; }
+.photo input { position: absolute; inset: 0; opacity: 0; height: 100%; cursor: pointer; }
+.photo:has(input:focus-visible) { outline: 3px solid var(--coral); outline-offset: 2px; }
+.receipt { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.receipt legend { font-weight: 600; font-size: 0.95rem; padding: 0; margin-bottom: 4px; }
+.receipt-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 76px 28px; gap: 6px; align-items: center; width: 100%; }
+.receipt-row.head { color: var(--muted); font-size: 0.78rem; }
+.receipt-row input { padding-inline: 8px; }
+.receipt-row input[name="itemPrice"], .receipt-row input[name="itemQty"] { text-align: right; }
+.receipt-row button { min-width: 28px; padding: 0; text-decoration: none; }
+.split summary { font-size: 0.85rem; font-weight: 500; padding: 6px 0 2px; }
+.split-by fieldset { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+.split-by button { min-width: 44px; padding-inline: 10px; }
+.line:has(.split[open]) { flex-wrap: wrap; }
+.line:has(.split[open]) > :first-child { flex: 1 1 100%; }
+.line:has(.split[open]) > :last-child { margin-left: auto; }
+.sticky { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); border: 1px solid var(--line); }
 .small-link { display: inline-block; padding: 8px 0 2px; }
 .infos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 0; }
 .infos dt { color: var(--muted); }

@@ -22,6 +22,8 @@ const QUERIES = {
   shares: `select s.id::text, s.expense_id::text as "expenseId", s.family_id::text as "familyId", s.qty, s.cents::int as cents,
     s.paid_at is not null as paid, s.settlement_id::text as "settlementId"
     from shares s join families f on f.id = s.family_id order by f.sort, f.created_at, f.id, s.id`,
+  items: `select id::text, expense_id::text as "expenseId", title, qty, cents::int as cents, units from receipt_items order by expense_id, sort`,
+  itemClaims: `select item_id::text as "itemId", family_id::text as "familyId", qty from receipt_claims`,
   settlements: `select id::text, event_id::text as "eventId", created_by::text as "createdBy",
     to_char(created_at at time zone 'Europe/Berlin', 'YYYY-MM-DD') as day, cancelled_at is not null as cancelled from settlements order by created_at desc`,
   transfers: `select id::text, settlement_id::text as "settlementId", from_family::text as "from", to_family::text as "to",

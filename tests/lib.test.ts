@@ -4,7 +4,7 @@ vi.mock("../lib/auth/server", () => ({ getAuth: () => ({}) }));
 
 import { safeNextPath } from "../lib/auth/redirect";
 import { buildDatabaseUrl } from "../lib/db";
-import { berlinToUtc, formatLong, isDay, todayBerlin } from "../lib/dates";
+import { berlinToUtc, formatLong, isDay, proposeDays, todayBerlin } from "../lib/dates";
 import { errorLine, errorText } from "../lib/errors";
 import { eventToIcs } from "../lib/ics";
 import type { EventItem, Family } from "../lib/model";
@@ -97,5 +97,12 @@ describe("Sicherheit", () => {
     const error = Object.assign(new Error("Key (name)=(Tom) already exists"), { code: "23505" });
     expect(errorText(error)).toBeNull();
     expect(errorLine("person", error)).toBe("[person] fehlgeschlagen: code=23505");
+  });
+});
+
+describe("Terminvorschläge", () => {
+  it("überspringen, was nicht passt, auch über Monatsende und Zeitumstellung", () => {
+    expect(proposeDays("abends", "2027-01-02", 6)).toEqual(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-11"]);
+    expect(proposeDays("wochenende", "2027-03-27", 4)).toEqual(["2027-03-27", "2027-03-28", "2027-04-03", "2027-04-04"]);
   });
 });
