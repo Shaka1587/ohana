@@ -102,6 +102,16 @@ describe("Referenzwerte Rechnung", () => {
     expect(await due(id)).toEqual({ [F.welle]: 333, [F.palme]: 334, [F.koralle]: 333 });
   });
 
+  it("rundet exakt ab: 15,79999… € bleiben 15,79 €, und 1/3 + 2/3 sind genau 1", async () => {
+    const { id } = await newReceipt([[3, "A", "26,66"], [7, "B", "41,48"], [11, "C", "25,55"]], "86,39");
+    for (const title of ["A", "B", "C"]) await claim("wim", title, F.welle, 1);
+    expect(await due(id)).toEqual({ [F.welle]: 1579 });
+    const thirds = await newReceipt([[3, "D", "0,10"], [3, "E", "0,10"], [1, "F", "0,10"]], "0,30");
+    await claim("kai", "D", F.koralle, 1);
+    await claim("kai", "E", F.koralle, 2);
+    expect(await due(thirds.id)).toEqual({ [F.koralle]: 10 });
+  });
+
   it("Zufallsfälle: Summe ist immer der Betrag, Anteile hängen nicht von der Reihenfolge ab", async () => {
     let seed = 11;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
@@ -109,22 +119,23 @@ describe("Referenzwerte Rechnung", () => {
     for (let run = 0; run < 12; run++) {
       const lines: Line[] = Array.from({ length: 1 + random(5) }, (_, i) => [1 + random(7), `P${run}-${i}`, `${random(60)},${String(1 + random(99)).padStart(2, "0")}`]);
       const { id } = await newReceipt(lines, `${20 + random(300)},${String(random(100)).padStart(2, "0")}`);
-      const weight: Record<string, number> = {};
+      // Exakt mit gemeinsamem Nenner 420 (Mengen bis 7).
+      const weight: Record<string, bigint> = {};
       for (const [qty, title, price] of lines) {
         let left = qty;
         for (const [i, [user, family]] of users.entries()) {
           const n = i === 3 ? left : random(left + 1);
           left -= n;
           if (n > 0) await claim(user, title, family, n);
-          weight[family] = (weight[family] ?? 0) + (Number(price.replace(",", ".")) * 100 * n) / qty;
+          weight[family] = (weight[family] ?? BigInt(0)) + (BigInt(price.replace(",", "")) * BigInt(n) * BigInt(420)) / BigInt(qty);
         }
       }
       const g = await now();
       const expense = g.expenses.at(-1)!;
       const shares = await due(id);
-      const sum = Object.values(weight).reduce((a, b) => a + b, 0);
+      const sum = Object.values(weight).reduce((a, b) => a + b, BigInt(0));
       expect(Object.values(shares).reduce((a, b) => a + b, 0)).toBe(expense.amount);
-      for (const [, family] of users) if (family !== F.palme) expect(shares[family] ?? 0).toBe(Math.floor((expense.amount * weight[family]) / sum + 1e-6));
+      for (const [, family] of users) if (family !== F.palme) expect(shares[family] ?? 0).toBe(Number((BigInt(expense.amount) * weight[family]) / sum));
     }
   }, 60_000);
 });

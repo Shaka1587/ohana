@@ -30,14 +30,22 @@ CREATE TABLE receipt_claims (
 -- Neue Zeile statt Änderung: Wer noch den alten Betrag sieht, kann ihn nicht mehr abhaken oder abrechnen.
 CREATE FUNCTION refresh_receipt_share(p_expense uuid, p_family uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE v_exp expenses; v_total bigint; v_weight numeric; v_due bigint; v_fixed bigint; v_open bigint;
+DECLARE v_exp expenses; v_total bigint; v_item record; v_num numeric := 0; v_den numeric := 1; v_gcd numeric; v_due bigint; v_fixed bigint; v_open bigint;
 BEGIN
   SELECT * INTO v_exp FROM expenses WHERE id = p_expense;
   SELECT sum(cents) INTO v_total FROM receipt_items WHERE expense_id = p_expense;
-  SELECT coalesce(sum(i.cents::numeric * c.qty / i.qty), 0) INTO v_weight
-    FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id WHERE i.expense_id = p_expense AND c.family_id = p_family;
-  -- Erst auf 6 Stellen runden: 1/3 + 2/3 darf nicht durch Rechenungenauigkeit einen Cent verlieren.
-  v_due := floor(round(v_exp.amount_cents * v_weight / v_total, 6));
+  -- Exakt als gekürzter Bruch v_num / v_den: Dezimalzahlen lägen bei 1/3 + 2/3 knapp daneben und könnten einen Cent kosten.
+  FOR v_item IN
+    SELECT i.cents * c.qty AS part, i.qty FROM receipt_items i JOIN receipt_claims c ON c.item_id = i.id
+    WHERE i.expense_id = p_expense AND c.family_id = p_family
+  LOOP
+    v_num := v_num * v_item.qty + v_item.part * v_den;
+    v_den := v_den * v_item.qty;
+    v_gcd := gcd(v_num, v_den);
+    v_num := div(v_num, v_gcd);
+    v_den := div(v_den, v_gcd);
+  END LOOP;
+  v_due := div(v_exp.amount_cents * v_num, v_total * v_den);
   IF p_family = v_exp.payer_family AND NOT EXISTS (
     SELECT 1 FROM receipt_items i WHERE i.expense_id = p_expense
       AND i.qty > (SELECT coalesce(sum(c.qty), 0) FROM receipt_claims c WHERE c.item_id = i.id)
